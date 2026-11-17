@@ -6,6 +6,7 @@ import type { BillingChargeService, ReserveResult } from "../billing/billing-cha
 import { planChunks } from "../analysis/chunking.js";
 import type { GeminiService } from "../analysis/gemini.service.js";
 import type { Db } from "../db/db.module.js";
+import { analysisRuns } from "../db/schema.js";
 import type { StorageService } from "../storage/storage.service.js";
 import type { FfmpegRunner } from "./ffmpeg.js";
 import { SessionAnalysisService } from "./session-analysis.service.js";
@@ -36,13 +37,14 @@ function isTouch(v: Record<string, unknown>): boolean {
 function fakeDb(
   session: { id: string; bandId: string; status: string; analysisError?: string } | undefined,
   recording = { objectKey: "bands/b/sessions/s/original.m4a" },
-  opts: { staleOnReady?: boolean; failReadyTx?: boolean; failTouch?: boolean } = {},
+  opts: { staleOnReady?: boolean; failReadyTx?: boolean; failTouch?: boolean; failRunRecord?: boolean } = {},
 ) {
   const state = {
     session,
     updates: [] as Array<Record<string, unknown>>,
     // run() 초입의 집기(claim)는 updates와 따로 센다 — 어떤 행이 집히는지(where)는 e2e가 실 Postgres로 본다.
     claims: 0,
+    runs: [] as Array<Record<string, unknown>>,
     insertedTakes: [] as Array<Record<string, unknown>>,
     deletedTakes: 0,
     existingTakes: [{ objectKey: "bands/b/sessions/s/takes/old.m4a" }],
@@ -75,7 +77,17 @@ function fakeDb(
         }),
       }),
       delete: () => ({ where: async () => { state.deletedTakes += 1; } }),
-      insert: () => ({ values: async (rows: Record<string, unknown>[]) => { pushInsert(rows); } }),
+      insert: (table: unknown) => ({
+        values: async (rows: Record<string, unknown>[] | Record<string, unknown>) => {
+          // 실행 기록(analysis_runs)은 take insert와 따로 모은다 (2026-11-18 스펙).
+          if (table === analysisRuns) {
+            if (opts.failRunRecord) throw new Error("run record failed");
+            state.runs.push(rows as Record<string, unknown>);
+            return;
+          }
+          pushInsert(rows as Record<string, unknown>[]);
+        },
+      }),
     };
   }
 
@@ -500,6 +512,70 @@ describe("SessionAnalysisService.run", () => {
       expect(h.calls).toEqual(["s"]);
     });
   });
+  describe("실행 기록 (2026-11-18 스펙)", () => {
+    const USAGE = { inputTokens: 1000, audioInputTokens: 980, outputTokens: 50, thoughtsTokens: 200 };
+    type OnUsage = (u: typeof USAGE) => void;
+
+    it("ready: 청크마다 쓴 토큰을 더해 한 행으로 남긴다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" });
+      const { ffmpeg } = fakeFfmpeg(30 * MIN);
+      const gemini = { analyzeFile: async (_p: string, onUsage?: OnUsage) => { onUsage?.(USAGE); return []; } } as unknown as GeminiService;
+      await new SessionAnalysisService(db, fakeStorage().storage, gemini, ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+      expect(state.runs).toHaveLength(1);
+      expect(state.runs[0]).toMatchObject({
+        sessionId: "s",
+        model: "gemini-3.8-flash",
+        outcome: "ready",
+        audioMs: 30 * MIN,
+        chunkCount: 2,
+        geminiCalls: 2,
+        inputTokens: 2000,
+        audioInputTokens: 1960,
+        outputTokens: 100,
+        thoughtsTokens: 400,
+      });
+      expect(state.runs[0]!.wallMs).toEqual(expect.any(Number));
+    });
+
+    it("failed: 실패한 시도가 쓴 토큰도 남긴다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" });
+      const { ffmpeg } = fakeFfmpeg(5 * MIN);
+      // 응답은 왔지만(토큰은 쓰였지만) 파싱에 실패한 상황 — 두 번 시도하고 실패한다.
+      const gemini = { analyzeFile: async (_p: string, onUsage?: OnUsage) => { onUsage?.(USAGE); throw new Error("bad json"); } } as unknown as GeminiService;
+      await new SessionAnalysisService(db, fakeStorage().storage, gemini, ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+      expect(state.runs).toHaveLength(1);
+      expect(state.runs[0]).toMatchObject({ outcome: "failed", chunkCount: 1, geminiCalls: 2, inputTokens: 2000 });
+    });
+
+    it("waiting_for_time: Gemini를 부르지 않은 실행도 남긴다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" });
+      const gemini = { analyzeFile: async () => [] } as unknown as GeminiService;
+      await new SessionAnalysisService(db, fakeStorage().storage, gemini, fakeFfmpeg(60 * MIN).ffmpeg, fakeCharges({ ok: false, availableSec: 0 }).charges, tmp, 0).run("s");
+      expect(state.runs[0]).toMatchObject({ outcome: "waiting_for_time", audioMs: 60 * MIN, chunkCount: 0, geminiCalls: 0, inputTokens: 0 });
+    });
+
+    it("stale: 결과를 버린 실행도 쓴 토큰과 함께 남긴다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" }, undefined, { staleOnReady: true });
+      const gemini = { analyzeFile: async (_p: string, onUsage?: OnUsage) => { onUsage?.(USAGE); return []; } } as unknown as GeminiService;
+      await new SessionAnalysisService(db, fakeStorage().storage, gemini, fakeFfmpeg(5 * MIN).ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+      expect(state.runs[0]).toMatchObject({ outcome: "stale", geminiCalls: 1, inputTokens: 1000 });
+    });
+
+    it("집지 못한 세션은 남기지 않는다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "ready" });
+      await new SessionAnalysisService(db, fakeStorage().storage, { analyzeFile: vi.fn() } as unknown as GeminiService, fakeFfmpeg(MIN).ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+      expect(state.runs).toEqual([]);
+    });
+
+    it("기록이 실패해도 세션은 ready다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" }, undefined, { failRunRecord: true });
+      const gemini = { analyzeFile: async () => [] } as unknown as GeminiService;
+      await new SessionAnalysisService(db, fakeStorage().storage, gemini, fakeFfmpeg(5 * MIN).ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+      expect(state.updates.at(-1)).toMatchObject({ status: "ready" });
+      expect(state.updates.some((u) => u.status === "failed")).toBe(false);
+    });
+  });
+
   describe("진행 표시 (2026-11-17 스펙)", () => {
     // 30분 → 청크 2개. 청크마다 겹치지 않는 후보를 하나씩 돌려줘 take도 2개가 된다.
     const gemini = {

@@ -93,6 +93,44 @@ describe("GeminiService.analyzeFile", () => {
     expect(takes).toEqual([{ startMs: 0, endMs: 4000, type: "PERFORMANCE", confidence: 0.9 }]);
   });
 
+  describe("토큰 사용량 (2026-11-18 스펙)", () => {
+    const usageMetadata = {
+      promptTokenCount: 38_420,
+      candidatesTokenCount: 310,
+      thoughtsTokenCount: 1_200,
+      totalTokenCount: 39_930,
+      promptTokensDetails: [
+        { modality: "TEXT", tokenCount: 20 },
+        { modality: "AUDIO", tokenCount: 38_400 },
+      ],
+    };
+
+    it("응답의 usageMetadata를 onUsage로 넘긴다", async () => {
+      const client = makeClient({ generateContent: vi.fn().mockResolvedValue({ text: validText, usageMetadata }) });
+      const onUsage = vi.fn();
+      await new GeminiService(() => client, 1).analyzeFile("/tmp/a.wav", onUsage);
+      expect(onUsage).toHaveBeenCalledTimes(1);
+      expect(onUsage).toHaveBeenCalledWith({ inputTokens: 38_420, audioInputTokens: 38_400, outputTokens: 310, thoughtsTokens: 1_200 });
+    });
+
+    it("응답 파싱이 실패해도 쓴 토큰은 넘긴다", async () => {
+      const client = makeClient({ generateContent: vi.fn().mockResolvedValue({ text: "not json", usageMetadata }) });
+      const onUsage = vi.fn();
+      await expect(new GeminiService(() => client, 1).analyzeFile("/tmp/a.wav", onUsage)).rejects.toThrow("not valid JSON");
+      expect(onUsage).toHaveBeenCalledTimes(1);
+    });
+
+    it("usageMetadata가 없으면 부르지 않고, 빠진 필드는 0으로 본다", async () => {
+      const onUsage = vi.fn();
+      await new GeminiService(() => makeClient(), 1).analyzeFile("/tmp/a.wav", onUsage);
+      expect(onUsage).not.toHaveBeenCalled();
+
+      const partial = makeClient({ generateContent: vi.fn().mockResolvedValue({ text: validText, usageMetadata: { promptTokenCount: 5 } }) });
+      await new GeminiService(() => partial, 1).analyzeFile("/tmp/a.wav", onUsage);
+      expect(onUsage).toHaveBeenCalledWith({ inputTokens: 5, audioInputTokens: 0, outputTokens: 0, thoughtsTokens: 0 });
+    });
+  });
+
   it("polls until the uploaded file becomes ACTIVE", async () => {
     const get = vi
       .fn()

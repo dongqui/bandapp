@@ -7,11 +7,11 @@ import type { Provider } from "@nestjs/common";
 import { and, eq, or } from "drizzle-orm";
 import { defaultTakeName, PEAK_BUCKETS, type TakeCandidate } from "@bandapp/types";
 import { carveAround, mergeCandidates, padCandidates, planChunks, type Chunk } from "../analysis/chunking.js";
-import { DEFAULT_GEMINI_MODEL, GeminiService } from "../analysis/gemini.service.js";
+import { DEFAULT_GEMINI_MODEL, GeminiService, type GeminiUsage } from "../analysis/gemini.service.js";
 import { BillingChargeService } from "../billing/billing-charge.service.js";
 import { DB } from "../db/db.constants.js";
 import type { Db } from "../db/db.module.js";
-import { recordings, sessions, takes } from "../db/schema.js";
+import { analysisRuns, recordings, sessions, takes } from "../db/schema.js";
 import { peaksKey, takeKey, takesPrefix } from "../sessions/session-mapper.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { StorageService } from "../storage/storage.service.js";
@@ -45,6 +45,17 @@ interface ManualTake {
   index: number;
   startMs: number;
   endMs: number;
+}
+
+interface RunStats {
+  outcome: "ready" | "failed" | "waiting_for_time" | "stale";
+  audioMs: number | null;
+  chunkCount: number;
+  geminiCalls: number;
+  inputTokens: number;
+  audioInputTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number;
 }
 
 export class SessionAnalysisService {
@@ -93,6 +104,16 @@ export class SessionAnalysisService {
       return;
     }
 
+    const startedAt = Date.now();
+    const stats: RunStats = { outcome: "failed", audioMs: null, chunkCount: 0, geminiCalls: 0, inputTokens: 0, audioInputTokens: 0, outputTokens: 0, thoughtsTokens: 0 };
+    const onUsage = (u: GeminiUsage) => {
+      stats.geminiCalls += 1;
+      stats.inputTokens += u.inputTokens;
+      stats.audioInputTokens += u.audioInputTokens;
+      stats.outputTokens += u.outputTokens;
+      stats.thoughtsTokens += u.thoughtsTokens;
+    };
+
     const workDir = await mkdtemp(join(this.tmpRoot, `session-${sessionId}-`));
     // 이 실행이 직접 예약했을 때만 실패 시 환불한다 — 예약 자체가 throw했다면 환불할 게 없다.
     let reservedForRefund = false;
@@ -102,6 +123,7 @@ export class SessionAnalysisService {
       const original = join(workDir, "original.m4a");
       await this.storage.downloadToFile(recording.objectKey, original);
       const durationMs = await this.ffmpeg.probeDurationMs(original);
+      stats.audioMs = durationMs;
       await this.db
         .update(sessions)
         .set({ durationMs, updatedAt: new Date() })
@@ -117,14 +139,16 @@ export class SessionAnalysisService {
           .set({ status: "waiting_for_time", analysisError: null, updatedAt: new Date() })
           .where(and(eq(sessions.id, sessionId), eq(sessions.status, "analyzing")));
         this.logger.log(`session ${sessionId}: waiting for time (need ${needSec}s, available ${reserved.availableSec}s)`);
+        stats.outcome = "waiting_for_time";
         return;
       }
       reservedForRefund = true;
 
       const chunks = planChunks(durationMs);
+      stats.chunkCount = chunks.length;
       const candidates: TakeCandidate[] = [];
       for (const chunk of chunks) {
-        candidates.push(...(await this.analyzeChunk(original, chunk, workDir)));
+        candidates.push(...(await this.analyzeChunk(original, chunk, workDir, onUsage)));
         await this.touch(sessionId);
       }
       // 경계는 앞뒤 5초 여유를 둔다 — 카운트인과 마지막 울림까지 take에 담기게 (2026-10-02)
@@ -187,12 +211,14 @@ export class SessionAnalysisService {
         // ready와 charged를 한 트랜잭션에 묶는다 — 밖에서 commit이 실패하면 ready 세션을 환불하거나 예약이 영원히 남는다.
         await this.charges.commit(sessionId, tx);
       });
+      stats.outcome = "ready";
       // 알림은 커밋 뒤, 보조 작업 — 실패해도 세션은 ready다 (2026-10-12 스펙 결정 5)
       await this.readyHook.onSessionReady(sessionId).catch((err) => this.logger.warn(`session ${sessionId}: ready notification failed: ${String(err)}`));
       this.logger.log(`session ${sessionId}: ${rows.length} takes from ${chunks.length} chunks, peaks ${hires ? hires.length : "none"}, sidecar ${sidecarKey ? "uploaded" : "none"}`);
     } catch (err) {
       if (err instanceof StaleSessionError) {
         this.logger.warn(err.message);
+        stats.outcome = "stale";
         // 다른 전달이 ready로 끝냈다면 예약은 이미 charged라 아무 일도 없다. 스위퍼가 failed로 돌린 뒤라면
         // 이 실행이 건 예약이 남아 있을 수 있어 돌려준다 — 세션이 failed일 때만 (retry로 다시 도는 중이면 건드리지 않는다).
         if (reservedForRefund) {
@@ -207,6 +233,19 @@ export class SessionAnalysisService {
       }
     } finally {
       await rm(workDir, { recursive: true, force: true });
+      await this.recordRun(sessionId, model, stats, Date.now() - startedAt);
+    }
+  }
+
+  /**
+   * 원가 측정용 실행 기록 (2026-11-18 스펙). 실패한 실행도 그때까지 쓴 토큰과 함께 남긴다 —
+   * 실패·재시도도 비용이다. 기록일 뿐이라 실패해도 분석 결과에는 영향을 주지 않는다.
+   */
+  private async recordRun(sessionId: string, model: string, stats: RunStats, wallMs: number): Promise<void> {
+    try {
+      await this.db.insert(analysisRuns).values({ sessionId, model, ...stats, wallMs });
+    } catch (err) {
+      this.logger.warn(`session ${sessionId}: failed to record analysis run: ${String(err)}`);
     }
   }
 
@@ -228,14 +267,14 @@ export class SessionAnalysisService {
     return manual.map((t) => ({ index: t.index, startMs: t.startMs, endMs: t.endMs }));
   }
 
-  private async analyzeChunk(original: string, chunk: Chunk, workDir: string): Promise<TakeCandidate[]> {
+  private async analyzeChunk(original: string, chunk: Chunk, workDir: string, onUsage: (u: GeminiUsage) => void): Promise<TakeCandidate[]> {
     const path = join(workDir, `chunk-${chunk.index}.m4a`);
     await this.ffmpeg.cut(original, chunk.startMs, chunk.endMs, path);
     try {
       let lastError: unknown;
       for (let attempt = 1; attempt <= CHUNK_ATTEMPTS; attempt++) {
         try {
-          const found = await this.gemini.analyzeFile(path);
+          const found = await this.gemini.analyzeFile(path, onUsage);
           return found.map((c) => ({ ...c, startMs: c.startMs + chunk.startMs, endMs: c.endMs + chunk.startMs }));
         } catch (err) {
           lastError = err;

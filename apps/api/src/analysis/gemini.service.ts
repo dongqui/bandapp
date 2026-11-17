@@ -59,6 +59,37 @@ export function parseTakes(text: string): TakeCandidate[] {
   });
 }
 
+/** Gemini 호출 한 번의 토큰 사용량 — 원가 측정용 (2026-11-18 스펙). */
+export interface GeminiUsage {
+  /** 입력 토큰 전체 (프롬프트 텍스트 + 오디오) */
+  inputTokens: number;
+  /** 그중 오디오 토큰 — 오디오 입력은 텍스트와 단가가 다르다 */
+  audioInputTokens: number;
+  /** 응답 토큰 */
+  outputTokens: number;
+  /** 사고(thinking) 토큰 — 출력 단가로 과금된다 */
+  thoughtsTokens: number;
+}
+
+interface RawUsageMetadata {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  promptTokensDetails?: Array<{ modality?: string; tokenCount?: number }>;
+}
+
+/** 빠진 필드는 0으로 본다 — 사용량이 아예 없으면 undefined. */
+export function parseUsage(raw: RawUsageMetadata | undefined): GeminiUsage | undefined {
+  if (!raw) return undefined;
+  const audio = (raw.promptTokensDetails ?? []).filter((d) => d.modality === "AUDIO").reduce((n, d) => n + (d.tokenCount ?? 0), 0);
+  return {
+    inputTokens: raw.promptTokenCount ?? 0,
+    audioInputTokens: audio,
+    outputTokens: raw.candidatesTokenCount ?? 0,
+    thoughtsTokens: raw.thoughtsTokenCount ?? 0,
+  };
+}
+
 // 테스트에서 mock으로 대체하는 최소 SDK 표면.
 export interface GenAiClient {
   files: {
@@ -72,7 +103,7 @@ export interface GenAiClient {
     delete(params: { name: string }): Promise<unknown>;
   };
   models: {
-    generateContent(params: unknown): Promise<{ text?: string }>;
+    generateContent(params: unknown): Promise<{ text?: string; usageMetadata?: RawUsageMetadata }>;
   };
 }
 
@@ -129,7 +160,11 @@ export class GeminiService {
     private readonly pollIntervalMs = 2000,
   ) {}
 
-  async analyzeFile(filePath: string): Promise<TakeCandidate[]> {
+  /**
+   * onUsage는 Gemini가 응답을 돌려준 호출마다 한 번 불린다 — 응답이 비었거나 파싱에 실패해도 불린다
+   * (토큰은 이미 쓰였다). 업로드 실패·타임아웃처럼 응답이 없으면 불리지 않는다.
+   */
+  async analyzeFile(filePath: string, onUsage?: (usage: GeminiUsage) => void): Promise<TakeCandidate[]> {
     const timeoutMs = Number(process.env.GEMINI_TIMEOUT_MS ?? 300000);
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -139,13 +174,13 @@ export class GeminiService {
       );
     });
     try {
-      return await Promise.race([this.doAnalyze(filePath, Date.now() + timeoutMs), timeout]);
+      return await Promise.race([this.doAnalyze(filePath, Date.now() + timeoutMs, onUsage), timeout]);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private async doAnalyze(filePath: string, deadline: number): Promise<TakeCandidate[]> {
+  private async doAnalyze(filePath: string, deadline: number, onUsage?: (usage: GeminiUsage) => void): Promise<TakeCandidate[]> {
     const client = this.createClient();
     const model = process.env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
 
@@ -158,6 +193,13 @@ export class GeminiService {
         contents: createUserContent([ANALYSIS_PROMPT, createPartFromUri(active.uri as string, active.mimeType as string)]),
         config: { responseMimeType: "application/json", responseSchema: TAKES_SCHEMA },
       });
+      const usage = parseUsage(response.usageMetadata);
+      if (usage) {
+        this.logger.log(
+          `usage ${filePath}: input ${usage.inputTokens} (audio ${usage.audioInputTokens}), output ${usage.outputTokens}, thoughts ${usage.thoughtsTokens}`,
+        );
+        onUsage?.(usage);
+      }
       if (!response.text) throw new Error("gemini returned an empty response");
       return parseTakes(response.text);
     } finally {

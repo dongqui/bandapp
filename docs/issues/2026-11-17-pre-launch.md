@@ -94,8 +94,8 @@ PL-4는 PL-6·PL-7이 건드리는 화면(녹음, take 플레이어)의 문구�
 
 **작업**
 
-- [ ] Gemini 응답의 `usageMetadata`(입력·출력 토큰)를 청크마다 읽어 로그로 남긴다
-- [ ] 세션 단위 합계를 DB에 저장 (세션에 컬럼을 더하거나 별도 테이블). 모델명은 이미 `sessions.analysis_model`에 있다
+- [x] Gemini 응답의 `usageMetadata`(입력·출력 토큰)를 청크마다 읽어 로그로 남긴다
+- [x] 실행 단위 합계를 DB에 저장 — `analysis_runs` 테이블, 실행마다 한 행 ([스펙](../superpowers/specs/2026-11-18-analysis-cost-measurement-design.md)). 세션 컬럼은 retry 때 덮어써져 택하지 않았다
 - [ ] 실제 합주 녹음으로 측정: 길이가 다른 녹음 5개 이상(30분·1시간·2시간·3시간 포함)
 - [ ] 오디오 1시간당 원가 계산 — Gemini 요금 + 워커 실행 시간(Fargate) + R2 저장·전송
 - [ ] 결과를 결제 정책 문서에 반영하고 가격·무료 시간을 확정하거나 조정한다

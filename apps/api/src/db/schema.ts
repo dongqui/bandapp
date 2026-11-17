@@ -204,6 +204,32 @@ export const analysisCharges = pgTable("analysis_charges", {
   ...timestamps,
 });
 
+// 분석 실행 기록 — 원가 측정용 (2026-11-18 스펙). 워커가 세션을 집을 때마다 1행: retry·재전달은 행이 늘어난다.
+// 과금 원장(analysis_charges)과 별개다. 세션이 지워져도 비용 기록은 남는다 (session_id만 null).
+export const analysisRuns = pgTable(
+  "analysis_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id").references(() => sessions.id, { onDelete: "set null" }),
+    model: text("model").notNull(),
+    // ready / failed / waiting_for_time / stale(다른 전달이나 스위퍼가 먼저 처리). 분석용 기록이라 enum으로 묶지 않는다
+    outcome: text("outcome").notNull(),
+    // 길이를 재기 전에 실패하면 null
+    audioMs: integer("audio_ms"),
+    chunkCount: integer("chunk_count").notNull().default(0),
+    // 응답을 돌려준 Gemini 호출 수 — 청크 재시도 포함
+    geminiCalls: integer("gemini_calls").notNull().default(0),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    audioInputTokens: integer("audio_input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    thoughtsTokens: integer("thoughts_tokens").notNull().default(0),
+    // 세션을 집은 순간부터 끝날 때까지 — 워커(Fargate) 비용 계산용
+    wallMs: integer("wall_ms").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("analysis_runs_session_idx").on(t.sessionId)],
+);
+
 // RevenueCat 웹훅 원본. id 충돌 = 중복 전달
 export const billingEvents = pgTable("billing_events", {
   id: text("id").primaryKey(),

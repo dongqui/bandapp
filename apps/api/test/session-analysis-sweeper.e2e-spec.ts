@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GeminiService } from "../src/analysis/gemini.service.js";
 import { BillingChargeService } from "../src/billing/billing-charge.service.js";
-import { analysisCharges, bands, recordings, sessions, users } from "../src/db/schema.js";
+import { analysisCharges, analysisRuns, bands, recordings, sessions, users } from "../src/db/schema.js";
 import { ANALYSIS_STALE_MS } from "../src/sessions/sessions.service.js";
 import type { StorageService } from "../src/storage/storage.service.js";
 import type { FfmpegRunner } from "../src/worker/ffmpeg.js";
@@ -97,6 +97,19 @@ describe("SessionAnalysisService × SessionSweeperService", () => {
     expect(sweptDuringDownload).toEqual([]);
     expect((await rowOf(sid)).status).toBe("ready");
     expect((await chargeOf(sid))!.state).toBe("charged");
+  });
+
+  it("실행 기록이 남고, 세션이 지워져도 기록은 남는다 (2026-11-18 스펙)", async () => {
+    const sid = await makeSession("analyzing", new Date());
+    await service().svc.run(sid);
+
+    const [run] = await db.select().from(analysisRuns);
+    expect(run).toMatchObject({ sessionId: sid, outcome: "ready", audioMs: 60_000, chunkCount: 1, geminiCalls: 0, inputTokens: 0 });
+    expect(run!.wallMs).toBeGreaterThanOrEqual(0);
+
+    await db.delete(sessions).where(eq(sessions.id, sid));
+    const [kept] = await db.select().from(analysisRuns);
+    expect(kept).toMatchObject({ id: run!.id, sessionId: null });
   });
 
   it("스위퍼가 실패 처리한 세션은 메시지가 도착하면 되살려 끝까지 분석한다", async () => {

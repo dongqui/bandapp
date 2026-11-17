@@ -25,8 +25,9 @@ const MAX_PART_URLS_PER_REQUEST = 100;
 // analyzing에 이 시간 이상 머문 세션은 retry를 허용한다. 두 가지 정체 경로를 다룬다:
 // (1) API가 completeUpload 커밋 직후, 큐 발행 직전에 죽는 경우 — 세션은 analyzing인데 아무도 재시도하지 않는다.
 // (2) 워커가 죽고 SQS 재전달이 DLQ까지 소진되는 경우 — 세션이 영원히 analyzing에 머문다.
-// 3시간짜리 세션도 여유 있게 끝나므로(청크 분석은 그보다 훨씬 짧게 걸린다) 1시간은 "진짜 정체"와
-// "아직 분석 중"을 구분하기에 안전한 여유다.
+// 워커가 청크·take 하나를 끝낼 때마다 updatedAt을 갱신하므로 이 값은 "진전 없이 1시간"을 뜻한다 —
+// 분석 전체가 1시간을 넘겨도 진행 중이면 정체로 보지 않는다. 워커의 스위퍼(session-sweeper.service.ts)가
+// 같은 값으로 멈춘 세션을 자동으로 failed로 돌린다 (2026-11-17 스펙).
 export const ANALYSIS_STALE_MS = 60 * 60 * 1000;
 
 export class SessionsService {

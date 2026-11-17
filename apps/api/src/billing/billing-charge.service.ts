@@ -2,7 +2,7 @@ import type { Provider } from "@nestjs/common";
 import { and, eq, sql } from "drizzle-orm";
 import { DB } from "../db/db.constants.js";
 import type { Db } from "../db/db.module.js";
-import { analysisCharges, bands, billingPools } from "../db/schema.js";
+import { analysisCharges, bands, billingPools, sessions } from "../db/schema.js";
 import { allowance, splitCharge, type Allowance } from "./allowance.js";
 
 export type ReserveResult = { ok: true; alreadyCharged: boolean } | { ok: false; availableSec: number };
@@ -69,10 +69,18 @@ export class BillingChargeService {
     else await this.db.transaction(run);
   }
 
-  async refund(sessionId: string): Promise<void> {
+  /**
+   * onlyIfSessionFailed: 세션이 failed일 때만 돌려준다 — 실패 처리와 환불 사이에 사용자가 retry해
+   * 새 실행이 이 예약을 이어 쓰고 있다면 건드리지 않는다 (스위퍼 정산·뒤늦은 워커용, 2026-11-17 스펙).
+   */
+  async refund(sessionId: string, opts: { onlyIfSessionFailed?: boolean } = {}): Promise<void> {
     await this.db.transaction(async (tx) => {
       const [c] = await tx.select().from(analysisCharges).where(eq(analysisCharges.sessionId, sessionId)).for("update");
       if (!c || c.state !== "reserved") return;
+      if (opts.onlyIfSessionFailed) {
+        const [s] = await tx.select({ status: sessions.status }).from(sessions).where(eq(sessions.id, sessionId));
+        if (s?.status !== "failed") return;
+      }
       if (c.freeSec > 0 || c.extraSec > 0) {
         await tx
           .update(bands)

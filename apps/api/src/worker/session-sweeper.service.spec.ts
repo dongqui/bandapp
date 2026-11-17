@@ -2,10 +2,20 @@ import type { BillingChargeService } from "../billing/billing-charge.service.js"
 import type { Db } from "../db/db.module.js";
 import { STALLED_ANALYSIS_MESSAGE, SWEEP_INTERVAL_MS, SessionSweeperService } from "./session-sweeper.service.js";
 
-/** update → set → where → returning 체인만 흉내 낸다. 어떤 행이 걸리는지는 e2e(실 Postgres)가 본다. */
-function fakeDb(results: Array<string[] | Error | Promise<string[]>>) {
+/**
+ * update → set → where → returning 체인과, 환불 대상을 찾는 select 체인만 흉내 낸다.
+ * `leftovers`는 회차마다 "failed인데 예약이 남은 세션" 조회가 돌려줄 id들. 어떤 행이 걸리는지는 e2e(실 Postgres)가 본다.
+ */
+function fakeDb(results: Array<string[] | Error | Promise<string[]>>, leftovers: string[][] = []) {
   const sets: Array<Record<string, unknown>> = [];
   const db = {
+    select: () => ({
+      from: () => ({
+        innerJoin: () => ({
+          where: async () => (leftovers.shift() ?? []).map((id) => ({ id })),
+        }),
+      }),
+    }),
     update: () => ({
       set: (v: Record<string, unknown>) => ({
         where: () => ({
@@ -38,8 +48,8 @@ describe("SessionSweeperService", () => {
     vi.useRealTimers();
   });
 
-  it("실패 처리한 세션마다 환불하고 id를 돌려준다", async () => {
-    const { db, sets } = fakeDb([["a", "b"]]);
+  it("실패 처리한 세션 id를 돌려주고, 예약이 남은 failed 세션을 환불한다", async () => {
+    const { db, sets } = fakeDb([["a", "b"]], [["a", "b"]]);
     const { charges, refunds } = fakeCharges();
     const now = new Date("2026-11-17T12:00:00Z");
     expect(await new SessionSweeperService(db, charges).sweepOnce(now)).toEqual(["a", "b"]);
@@ -47,8 +57,15 @@ describe("SessionSweeperService", () => {
     expect(sets).toEqual([{ status: "failed", analysisError: STALLED_ANALYSIS_MESSAGE, updatedAt: now }]);
   });
 
+  it("이번 회차에 실패 처리한 세션이 없어도, 예약이 남은 failed 세션은 환불한다", async () => {
+    const { db } = fakeDb([[]], [["old"]]);
+    const { charges, refunds } = fakeCharges();
+    expect(await new SessionSweeperService(db, charges).sweepOnce()).toEqual([]);
+    expect(refunds).toEqual(["old"]);
+  });
+
   it("환불 하나가 실패해도 나머지를 처리한다", async () => {
-    const { db } = fakeDb([["a", "b"]]);
+    const { db } = fakeDb([["a", "b"]], [["a", "b"]]);
     const { charges, refunds } = fakeCharges(["a"]);
     expect(await new SessionSweeperService(db, charges).sweepOnce()).toEqual(["a", "b"]);
     expect(refunds).toEqual(["a", "b"]);
@@ -70,7 +87,7 @@ describe("SessionSweeperService", () => {
 
   it("한 회차가 실패해도 다음 주기는 돈다", async () => {
     vi.useFakeTimers();
-    const { db } = fakeDb([new Error("db down"), ["a"]]);
+    const { db } = fakeDb([new Error("db down"), ["a"]], [["a"]]);
     const { charges, refunds } = fakeCharges();
     const sweeper = new SessionSweeperService(db, charges);
     sweeper.start(1000);

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Logger } from "@nestjs/common";
 import type { Provider } from "@nestjs/common";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { defaultTakeName, PEAK_BUCKETS, type TakeCandidate } from "@bandapp/types";
 import { carveAround, mergeCandidates, padCandidates, planChunks, type Chunk } from "../analysis/chunking.js";
 import { DEFAULT_GEMINI_MODEL, GeminiService } from "../analysis/gemini.service.js";
@@ -17,6 +17,7 @@ import { NotificationsService } from "../notifications/notifications.service.js"
 import { StorageService } from "../storage/storage.service.js";
 import { ExecFfmpegRunner, type FfmpegRunner } from "./ffmpeg.js";
 import { PEAKS_PER_SEC, encodePeaksFile, slicePeaks } from "./peaks.js";
+import { STALLED_ANALYSIS_MESSAGE } from "./session-sweeper.service.js";
 
 const CHUNK_ATTEMPTS = 2;
 const TAKE_CONTENT_TYPE = "audio/mp4";
@@ -68,13 +69,22 @@ export class SessionAnalysisService {
     // 실행 도중 배포로 환경변수가 바뀌어도 이 세션은 시작할 때의 모델로 끝까지 간다 —
     // 마무리 트랜잭션이 기록하는 값과 실제로 호출한 모델이 어긋나지 않도록 한 번만 읽어 둔다.
     const model = process.env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL;
-    const session = await this.db.query.sessions.findFirst({ where: eq(sessions.id, sessionId) });
+    // 읽고 나서 판단하지 않고 조건부 UPDATE로 "집는다" — 받은 순간 updatedAt이 새로워져, 큐에서 오래 기다린
+    // 세션을 다운로드 도중에 스위퍼가 멈춘 것으로 오판하지 못한다 (2026-11-17 스펙).
+    // 스위퍼가 이미 실패 처리한 세션도 되살린다: 메시지가 도착했다는 것 자체가 멈춘 게 아니라
+    // 큐에서 기다리고 있었다는 증거다 (워커가 오래 내려가 있었거나 큐가 밀린 경우).
+    const [session] = await this.db
+      .update(sessions)
+      .set({ status: "analyzing", analysisError: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          or(eq(sessions.status, "analyzing"), and(eq(sessions.status, "failed"), eq(sessions.analysisError, STALLED_ANALYSIS_MESSAGE))),
+        ),
+      )
+      .returning({ bandId: sessions.bandId });
     if (!session) {
-      this.logger.warn(`session ${sessionId} not found, ignoring`);
-      return;
-    }
-    if (session.status !== "analyzing") {
-      this.logger.warn(`session ${sessionId} is ${session.status}, ignoring`);
+      this.logger.warn(`session ${sessionId} not found or not awaiting analysis, ignoring`);
       return;
     }
     const recording = await this.db.query.recordings.findFirst({ where: eq(recordings.sessionId, sessionId) });
@@ -92,7 +102,10 @@ export class SessionAnalysisService {
       const original = join(workDir, "original.m4a");
       await this.storage.downloadToFile(recording.objectKey, original);
       const durationMs = await this.ffmpeg.probeDurationMs(original);
-      await this.db.update(sessions).set({ durationMs, updatedAt: new Date() }).where(eq(sessions.id, sessionId));
+      await this.db
+        .update(sessions)
+        .set({ durationMs, updatedAt: new Date() })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.status, "analyzing")));
 
       // 결제 게이트 (2026-10-03 스펙): 길이를 확정한 뒤, Gemini를 부르기 전에 시간을 예약한다.
       // 부족하면 waiting_for_time — 녹음·재생은 되고 분석만 기다린다. 시간을 산 뒤 /retry가 다시 큐에 넣는다.
@@ -180,6 +193,13 @@ export class SessionAnalysisService {
     } catch (err) {
       if (err instanceof StaleSessionError) {
         this.logger.warn(err.message);
+        // 다른 전달이 ready로 끝냈다면 예약은 이미 charged라 아무 일도 없다. 스위퍼가 failed로 돌린 뒤라면
+        // 이 실행이 건 예약이 남아 있을 수 있어 돌려준다 — 세션이 failed일 때만 (retry로 다시 도는 중이면 건드리지 않는다).
+        if (reservedForRefund) {
+          await this.charges
+            .refund(sessionId, { onlyIfSessionFailed: true })
+            .catch((e) => this.logger.error(`session ${sessionId} refund failed: ${String(e)}`));
+        }
       } else {
         this.logger.error(`session ${sessionId} analysis failed: ${String(err)}`);
         if (reservedForRefund) await this.charges.refund(sessionId).catch((e) => this.logger.error(`session ${sessionId} refund failed: ${String(e)}`));

@@ -9,15 +9,16 @@ import type { Db } from "../db/db.module.js";
 import type { StorageService } from "../storage/storage.service.js";
 import type { FfmpegRunner } from "./ffmpeg.js";
 import { SessionAnalysisService } from "./session-analysis.service.js";
+import { STALLED_ANALYSIS_MESSAGE } from "./session-sweeper.service.js";
 
 const MIN = 60_000;
 
 function fakeCharges(result: ReserveResult = { ok: true, alreadyCharged: false }) {
-  const calls = { reserve: [] as Array<{ sessionId: string; bandId: string; needSec: number }>, commit: [] as string[], commitTx: [] as unknown[], refund: [] as string[] };
+  const calls = { reserve: [] as Array<{ sessionId: string; bandId: string; needSec: number }>, commit: [] as string[], commitTx: [] as unknown[], refund: [] as string[], refundOpts: [] as unknown[] };
   const charges = {
     reserve: async (sessionId: string, bandId: string, needSec: number) => { calls.reserve.push({ sessionId, bandId, needSec }); return result; },
     commit: async (sessionId: string, tx?: unknown) => { calls.commit.push(sessionId); calls.commitTx.push(tx); },
-    refund: async (sessionId: string) => { calls.refund.push(sessionId); },
+    refund: async (sessionId: string, opts?: unknown) => { calls.refund.push(sessionId); calls.refundOpts.push(opts); },
   } as unknown as BillingChargeService;
   return { charges, calls };
 }
@@ -33,13 +34,15 @@ function isTouch(v: Record<string, unknown>): boolean {
  * (다른 워커가 먼저 세션을 처리한 상황을 흉내 냄) 서비스가 트랜잭션을 롤백해야 한다.
  */
 function fakeDb(
-  session: { id: string; bandId: string; status: string } | undefined,
+  session: { id: string; bandId: string; status: string; analysisError?: string } | undefined,
   recording = { objectKey: "bands/b/sessions/s/original.m4a" },
   opts: { staleOnReady?: boolean; failReadyTx?: boolean; failTouch?: boolean } = {},
 ) {
   const state = {
     session,
     updates: [] as Array<Record<string, unknown>>,
+    // run() 초입의 집기(claim)는 updates와 따로 센다 — 어떤 행이 집히는지(where)는 e2e가 실 Postgres로 본다.
+    claims: 0,
     insertedTakes: [] as Array<Record<string, unknown>>,
     deletedTakes: 0,
     existingTakes: [{ objectKey: "bands/b/sessions/s/takes/old.m4a" }],
@@ -53,6 +56,12 @@ function fakeDb(
       update: () => ({
         set: (v: Record<string, unknown>) => ({
           where: (_cond: unknown) => {
+            if (v.status === "analyzing") {
+              state.claims += 1;
+              const s = state.session;
+              const claimable = s !== undefined && (s.status === "analyzing" || (s.status === "failed" && s.analysisError === STALLED_ANALYSIS_MESSAGE));
+              return { returning: async () => (claimable ? [{ bandId: s.bandId }] : []) };
+            }
             state.updates.push(v);
             state.guardedWhereCalls += 1;
             // 진행 표시(updatedAt만 든 갱신)만 골라 실패시킨다 — 분석이 그래도 끝까지 가는지 본다.
@@ -428,7 +437,27 @@ describe("SessionAnalysisService.run", () => {
     // "더 이상 내 세션이 아니다"라는 신호라 fail()로 덮어쓰지 않는다.
     expect(state.updates.some((u) => u.status === "failed")).toBe(false);
     expect(sc.calls.commit).toEqual([]);
-    expect(sc.calls.refund).toEqual([]);
+    // 스위퍼가 failed로 돌린 경우 이 실행의 예약이 남을 수 있다 — 세션이 failed일 때만 돌려주는 환불을 부른다.
+    expect(sc.calls.refund).toEqual(["s"]);
+    expect(sc.calls.refundOpts).toEqual([{ onlyIfSessionFailed: true }]);
+  });
+
+  it("스위퍼가 실패 처리한 세션은 메시지가 도착하면 되살려 분석한다", async () => {
+    const { db, state } = fakeDb({ id: "s", bandId: "b", status: "failed", analysisError: STALLED_ANALYSIS_MESSAGE });
+    const { storage, calls } = fakeStorage();
+    const analyzeFile = vi.fn().mockResolvedValue([]);
+    await new SessionAnalysisService(db, storage, { analyzeFile } as unknown as GeminiService, fakeFfmpeg(MIN).ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+    expect(calls.downloads).toHaveLength(1);
+    expect(state.updates.at(-1)).toMatchObject({ status: "ready" });
+  });
+
+  it("다른 이유로 failed인 세션은 되살리지 않는다", async () => {
+    const { db, state } = fakeDb({ id: "s", bandId: "b", status: "failed", analysisError: "gemini down" });
+    const { storage, calls } = fakeStorage();
+    await new SessionAnalysisService(db, storage, { analyzeFile: vi.fn() } as unknown as GeminiService, fakeFfmpeg(MIN).ffmpeg, fakeCharges().charges, tmp, 0).run("s");
+    expect(state.claims).toBe(1);
+    expect(calls.downloads).toEqual([]);
+    expect(state.updates).toEqual([]);
   });
 
   describe("session ready 알림 (2026-10-12)", () => {

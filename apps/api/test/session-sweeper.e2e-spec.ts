@@ -100,6 +100,44 @@ describe("SessionSweeperService", () => {
     expect(c!.state).toBe("charged");
   });
 
+  it("환불이 빠진 채 failed로 남은 예약은 다음 회차에 돌려준다", async () => {
+    // 지난 회차나 워커 실패 경로에서 환불이 실패한 상황 — 세션은 이미 failed라 UPDATE에는 걸리지 않는다.
+    const sid = await makeSession("analyzing", NOW);
+    await charges.reserve(sid, bandId, 2 * H);
+    await db.update(sessions).set({ status: "failed" }).where(eq(sessions.id, sid));
+
+    expect(await sweeper.sweepOnce(NOW)).toEqual([]);
+
+    const [band] = await db.select().from(bands).where(eq(bands.id, bandId));
+    expect(band!.freeUsedSec).toBe(0);
+    const [c] = await db.select().from(analysisCharges).where(eq(analysisCharges.sessionId, sid));
+    expect(c!.state).toBe("refunded");
+  });
+
+  it("진행 중인 분석의 예약은 건드리지 않는다", async () => {
+    const sid = await makeSession("analyzing", RECENT);
+    await charges.reserve(sid, bandId, 2 * H);
+
+    await sweeper.sweepOnce(NOW);
+
+    const [c] = await db.select().from(analysisCharges).where(eq(analysisCharges.sessionId, sid));
+    expect(c!.state).toBe("reserved");
+  });
+
+  it("refund(onlyIfSessionFailed)는 retry로 다시 analyzing이 된 세션의 예약을 돌려주지 않는다", async () => {
+    const sid = await makeSession("analyzing", NOW);
+    await charges.reserve(sid, bandId, 2 * H);
+
+    await charges.refund(sid, { onlyIfSessionFailed: true });
+    const [kept] = await db.select().from(analysisCharges).where(eq(analysisCharges.sessionId, sid));
+    expect(kept!.state).toBe("reserved");
+
+    await db.update(sessions).set({ status: "failed" }).where(eq(sessions.id, sid));
+    await charges.refund(sid, { onlyIfSessionFailed: true });
+    const [gone] = await db.select().from(analysisCharges).where(eq(analysisCharges.sessionId, sid));
+    expect(gone!.state).toBe("refunded");
+  });
+
   it("두 번 돌려도 두 번째는 아무것도 하지 않는다", async () => {
     const sid = await makeSession("analyzing", OLD);
     expect(await sweeper.sweepOnce(NOW)).toEqual([sid]);

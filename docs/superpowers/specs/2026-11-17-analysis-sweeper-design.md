@@ -43,6 +43,7 @@
 
 `SessionAnalysisService.run()`이 다음 시점에 `sessions.updatedAt`을 갱신한다.
 
+- 메시지를 받은 직후 — 상태를 읽는 대신 조건부 UPDATE로 세션을 집는다 (아래 "집기")
 - 길이를 잰 직후 (기존)
 - 청크 분석 하나가 끝날 때마다
 - take 컷·업로드 하나가 끝날 때마다
@@ -51,6 +52,14 @@
 
 청크 하나나 take 하나가 1시간을 넘기는 일은 없다고 본다 (청크 분석은 2회 시도, 컷은 스트림 복사).
 
+### 집기 (코드 리뷰 반영)
+
+`run()`은 시작할 때 `UPDATE sessions SET status = 'analyzing', analysis_error = NULL, updated_at = now WHERE id = ? AND (status = 'analyzing' OR (status = 'failed' AND analysis_error = <스위퍼 문구>)) RETURNING`으로 세션을 집는다. 0행이면 무시한다.
+
+- 받은 순간 `updatedAt`이 새로워진다. 큐에서 1시간 가까이 기다린 세션을 다운로드 도중에 스위퍼가 실패 처리하는 일이 없다.
+- 스위퍼가 이미 실패 처리한 세션도 되살린다. 메시지가 도착했다는 것은 멈춘 게 아니라 큐에서 기다렸다는 뜻이다 — 워커가 1시간 넘게 내려가 있었거나 큐가 밀린 경우다. 다시 큐에 넣는 자동 재시도(비목표)와는 다르다. 이미 큐에 있던 메시지를 버리지 않을 뿐이다.
+- 다른 이유로 `failed`인 세션은 되살리지 않는다.
+
 ### 스위퍼
 
 `apps/api/src/worker/session-sweeper.service.ts`의 `SessionSweeperService`.
@@ -58,8 +67,10 @@
 `sweepOnce(now)`:
 
 1. `status = 'analyzing' AND updated_at < now - ANALYSIS_STALE_MS`인 세션을 `failed`로 바꾸고 id를 돌려받는다. 한 문장의 조건부 UPDATE … RETURNING이다.
-2. 돌려받은 세션마다 `BillingChargeService.refund(sessionId)`를 부른다. `refund`는 `reserved`가 아니면 아무것도 하지 않는다.
+2. `failed`인데 예약이 `reserved`로 남은 세션을 모두 찾아 `BillingChargeService.refund(sessionId, { onlyIfSessionFailed: true })`를 부른다. 방금 실패 처리한 세션뿐 아니라 지난 회차나 워커 실패 경로에서 환불이 실패해 남은 것도 잡힌다 — 환불은 매 회차 재시도된다 (코드 리뷰 반영).
 3. 환불이 실패하면 오류 로그를 남기고 다음 세션으로 넘어간다.
+
+`onlyIfSessionFailed`는 예약 행을 잠근 뒤 세션이 `failed`인지 확인한다. 그 사이 사용자가 retry해 새 실행이 예약을 이어 쓰고 있다면 건드리지 않는다.
 
 `analysisError`는 "분석이 오래 멈춰 있어 중단했어요. 다시 시도해 주세요."
 
@@ -76,16 +87,19 @@
 | 상황 | 결과 |
 |---|---|
 | 워커가 먼저 `ready`로 커밋 | 스위퍼의 UPDATE가 0행. 아무 일도 없다 |
-| 스위퍼가 먼저 `failed`로 변경 | 워커의 마무리 트랜잭션이 `StaleSessionError`로 take insert와 charge commit까지 롤백한다. 예약은 스위퍼가 환불했다 |
-| 스위퍼가 실패 처리한 뒤 큐에 남아 있던 메시지가 도착 | `run()`이 `status !== 'analyzing'`을 보고 무시한다 |
+| 스위퍼가 먼저 `failed`로 변경 | 워커의 마무리 트랜잭션이 `StaleSessionError`로 take insert와 charge commit까지 롤백한다. 스윕 시점에 있던 예약은 스위퍼가 환불했고, 그 뒤에 워커가 건 예약은 `StaleSessionError` 분기가 환불한다. 둘 다 빠져도 다음 스윕이 잡는다 |
+| 스위퍼가 실패 처리한 뒤 큐에 남아 있던 메시지가 도착 | `run()`이 세션을 되살려 분석한다 |
+| 스위퍼가 실패 처리 → 사용자가 retry → 큐에 있던 원래 메시지도 도착 | 메시지가 둘이다. 먼저 온 쪽이 분석하고, 나중 것은 `ready`를 보고 무시한다 (워커 1대 기준) |
 | 워커가 올려 둔 take 객체 | 다음 retry의 `resetTakes`가 접두어 전체를 지운다 |
 
 ## 알려진 한계
 
-다른 분석 뒤에서 1시간 넘게 대기한 세션은 멈춘 것으로 오판된다. 워커 1대, 순차 처리인 지금 구조에서 큐가 그만큼 쌓였을 때만 생기며 사용자가 retry로 복구한다. 근본 해결은 워커 증설이나 큐 분리와 함께 한다.
+- 다른 분석 뒤에서 1시간 넘게 대기한 세션(또는 워커가 1시간 넘게 내려가 있던 동안 올라온 세션)은 잠시 `failed`로 보인다. 메시지가 도착하면 자동으로 되살아나 분석되므로 결과는 잃지 않지만, 그 사이 앱에는 실패로 표시된다. 근본 해결은 워커 증설이나 큐 분리와 함께 한다.
+- R2 다운로드·업로드에 요청 타임아웃이 없다. 워커가 살아 있는 채 R2 호출에서 1시간 넘게 매달리면 스위퍼가 실패 처리·환불하고, 그 뒤 사용자가 retry한 상태에서 매달려 있던 실행이 끝나면 차감 없이 `ready`가 될 수 있다. 백로그에 남긴다.
 
 ## 테스트
 
 - 단위: 스위퍼가 실패 처리한 세션마다 환불을 부르는지, 환불 하나가 실패해도 나머지를 처리하는지.
 - 실 Postgres e2e: 조건절 검증 — 오래된 `analyzing`만 바뀌고, 최근 `analyzing`·`ready`·`failed`·`waiting_for_time`·`uploading`은 그대로인지. 예약이 있던 세션의 시간이 밴드로 돌아오는지.
 - 분석 서비스: 청크·take마다 `updatedAt` 갱신이 일어나는지.
+- 분석 서비스 × 스위퍼 e2e (`test/session-analysis-sweeper.e2e-spec.ts`): 받은 뒤에는 스윕에 걸리지 않는지, 실패 처리된 세션이 되살아나는지, 다른 `failed`는 집지 않는지, 분석 도중 실패 처리되면 예약이 돌아오는지.

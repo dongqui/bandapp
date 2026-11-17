@@ -4,7 +4,7 @@ import { and, eq, lt } from "drizzle-orm";
 import { BillingChargeService } from "../billing/billing-charge.service.js";
 import { DB } from "../db/db.constants.js";
 import type { Db } from "../db/db.module.js";
-import { sessions } from "../db/schema.js";
+import { analysisCharges, sessions } from "../db/schema.js";
 import { ANALYSIS_STALE_MS } from "../sessions/sessions.service.js";
 
 export const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
@@ -36,12 +36,26 @@ export class SessionSweeperService {
       .where(and(eq(sessions.status, "analyzing"), lt(sessions.updatedAt, cutoff)))
       .returning({ id: sessions.id });
 
-    for (const { id } of stalled) {
-      // 예약만 걸린 채 멈췄다면 시간을 돌려준다. refund는 reserved가 아니면 아무것도 하지 않는다.
-      await this.charges.refund(id).catch((err: unknown) => this.logger.error(`session ${id} refund failed: ${String(err)}`));
-    }
+    await this.refundFailedReservations();
     if (stalled.length > 0) this.logger.warn(`marked ${stalled.length} stalled session(s) failed: ${stalled.map((s) => s.id).join(", ")}`);
     return stalled.map((s) => s.id);
+  }
+
+  /**
+   * failed인데 예약이 reserved로 남은 세션의 시간을 돌려준다. 방금 실패 처리한 세션뿐 아니라, 지난 회차나
+   * 워커 실패 경로에서 환불이 실패해 남은 것도 여기서 다시 잡힌다 — 환불은 매 회차 재시도된다.
+   */
+  private async refundFailedReservations(): Promise<void> {
+    const leftovers = await this.db
+      .select({ id: analysisCharges.sessionId })
+      .from(analysisCharges)
+      .innerJoin(sessions, eq(sessions.id, analysisCharges.sessionId))
+      .where(and(eq(analysisCharges.state, "reserved"), eq(sessions.status, "failed")));
+    for (const { id } of leftovers) {
+      await this.charges
+        .refund(id, { onlyIfSessionFailed: true })
+        .catch((err: unknown) => this.logger.error(`session ${id} refund failed: ${String(err)}`));
+    }
   }
 
   /** 바로 한 번 돌고, 그 뒤 주기마다 돈다. */

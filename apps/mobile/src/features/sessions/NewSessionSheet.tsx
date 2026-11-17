@@ -1,5 +1,6 @@
 import * as DocumentPicker from "expo-document-picker";
 import { useRouter } from "expo-router";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toLocalIso } from "@/lib/time";
 import { font, useTheme } from "@/theme";
@@ -11,16 +12,17 @@ export function NewSessionSheet({ visible, onClose }: { visible: boolean; onClos
   const router = useRouter();
   const { colors } = useTheme();
   const toast = useToast();
+  const { t } = useTranslation();
   return (
-    <BottomSheet visible={visible} onClose={onClose} title="New session">
+    <BottomSheet visible={visible} onClose={onClose} title={t("sessions.new.title")}>
       <SheetActionRow
         icon={
           <IconCircle>
             <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.recording }} />
           </IconCircle>
         }
-        title="Record now"
-        subtitle="Start recording this rehearsal"
+        title={t("sessions.new.record")}
+        subtitle={t("sessions.new.recordSubtitle")}
         onPress={() => {
           onClose();
           router.push("/record");
@@ -32,8 +34,8 @@ export function NewSessionSheet({ visible, onClose }: { visible: boolean; onClos
             <AppText style={{ fontFamily: font.mono, fontSize: 16, color: colors.textSecondary }}>↓</AppText>
           </IconCircle>
         }
-        title="Import a recording"
-        subtitle="Find the takes in an existing recording"
+        title={t("sessions.new.import")}
+        subtitle={t("sessions.new.importSubtitle")}
         onPress={async () => {
           onClose();
           let picked;
@@ -46,14 +48,14 @@ export function NewSessionSheet({ visible, onClose }: { visible: boolean; onClos
               base64: false,
             });
           } catch {
-            toast.show("Couldn’t open the file picker");
+            toast.show(t("sessions.new.pickerFailed"));
             return;
           }
           if (picked.canceled || !picked.assets[0]) return;
           const asset = picked.assets[0];
           // 원본 wav/영상 가져오기는 백로그: 지금은 m4a만 허용한다
           if (asset.mimeType && !SUPPORTED_MIME_TYPES.includes(asset.mimeType)) {
-            toast.show("Only .m4a recordings are supported for now");
+            toast.show(t("sessions.new.unsupported"));
             return;
           }
           router.push({

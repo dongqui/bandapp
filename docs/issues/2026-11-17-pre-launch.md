@@ -128,11 +128,15 @@ i18n을 전혀 쓰지 않는 곳 (2026-11-17 기준):
 
 **작업**
 
-- [ ] 위 화면의 문구를 `en.ts`·`ko.ts`로 이관. 키 구조는 기존 리소스를 따른다
-- [ ] 남은 `Alert.alert` 1곳을 `ConfirmDialog`로 교체
-- [ ] 토스트 문구도 포함 (예: "Microphone access is needed to record")
-- [ ] `resources.test.ts`가 en·ko 키 일치를 계속 보장하는지 확인
-- [ ] 한국어로 두지 않기로 한 모노 라벨(SETTINGS, TODAY 등)의 기준을 그대로 적용한다
+- [x] 위 화면의 문구를 `en.ts`·`ko.ts`로 이관. 키 구조는 기존 리소스를 따른다
+- [x] 남은 `Alert.alert` 1곳을 `ConfirmDialog`로 교체
+- [x] 토스트 문구도 포함 (예: "Microphone access is needed to record")
+- [x] `resources.test.ts`가 en·ko 키 일치를 계속 보장하는지 확인
+- [x] 한국어로 두지 않기로 한 모노 라벨(SETTINGS, TODAY 등)의 기준을 그대로 적용한다
+
+**결과 (2026-11-18).** 화면 30여 곳의 문구를 옮겼다. `Alert.alert`는 이미 남아 있지 않았다. 업로드 오류 문구는 코드로 바꿔 처리 중 화면에서 번역한다.
+
+남긴 것 — 날짜·시간 표기는 영어 그대로다: 월·요일 약어(`OCT 2 · FRI`, `Aug 28`), 길이(`2h 14m`), 알림의 상대 시간(`5m`). 모노 라벨과 같은 계열의 표기라 손대지 않았고, 한국어 문장 안에 들어가는 곳(예: 결제 화면의 `Aug 28에 갱신`)은 어색하다. 현지화하려면 `lib/time.ts`·`billingView.ts`·`notificationView.ts`의 포맷 함수를 고쳐야 한다. 기본 take 이름 `Take n`은 서버 데이터다.
 
 **완료 조건.** 기기 언어가 한국어일 때 의도적으로 영어인 모노 라벨 외에 영어 문구가 보이지 않는다. `features/`와 `app/`에서 사용자에게 보이는 문자열 리터럴 검색 결과가 0이다.
 

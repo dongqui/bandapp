@@ -18,11 +18,14 @@ export function SessionRow({
   const { t } = useTranslation();
   const s = session;
   const ready = s.status === "ready";
-  const primary = ready ? (s.name ?? `${s.takeCount} Takes`) : fmtDuration(s.durationSec);
+  const takesLabel = t("sessionRow.takes", { n: s.takeCount });
+  const primary = ready ? (s.name ?? takesLabel) : fmtDuration(s.durationSec);
   const commentLabel = s.commentCount
-    ? `${s.commentCount} ${s.commentCount === 1 ? "comment" : "comments"}`
-    : "No comments yet";
-  const meta = `${s.name ? `${s.takeCount} Takes · ` : ""}${fmtDuration(s.durationSec)} · ${commentLabel}`;
+    ? s.commentCount === 1
+      ? t("sessionRow.comment")
+      : t("sessionRow.comments", { n: s.commentCount })
+    : t("sessionRow.noComments");
+  const meta = `${s.name ? `${takesLabel} · ` : ""}${fmtDuration(s.durationSec)} · ${commentLabel}`;
   return (
     <PressableOpacity
       onPress={onPress}
@@ -49,7 +52,7 @@ export function SessionRow({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <StatusDot color={colors.accent} />
             <AppText variant="caption" color={colors.accent}>
-              {s.status === "uploading" ? (resumable ? "Tap to continue uploading" : "Uploading…") : "Finding takes…"}
+              {s.status === "uploading" ? (resumable ? t("sessionRow.resumeUpload") : t("sessionRow.uploading")) : t("sessionRow.analyzing")}
             </AppText>
           </View>
         ) : s.status === "waiting_for_time" ? (
@@ -61,7 +64,7 @@ export function SessionRow({
           </View>
         ) : s.status === "failed" ? (
           <AppText variant="caption" color={colors.danger}>
-            Couldn’t analyze this recording — tap to retry
+            {t("sessionRow.failed")}
           </AppText>
         ) : (
           <AppText variant="caption">{meta}</AppText>

@@ -1,4 +1,5 @@
 import type { TakeComment } from "@bandapp/types";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useTheme } from "@/theme";
 import { AppText, BottomSheet, SheetRow } from "@/ui";
@@ -19,8 +20,8 @@ export function CommentActionSheet({
   onDelete: (comment: TakeComment) => void;
 }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const isReply = comment !== null && comment.parentId !== null;
-  const kind = isReply ? "reply" : "comment";
   return (
     <BottomSheet visible={comment !== null} onClose={onClose}>
       {comment ? (
@@ -30,8 +31,8 @@ export function CommentActionSheet({
               {`"${comment.text}"`}
             </AppText>
           </View>
-          <SheetRow title={`Edit ${kind}`} onPress={() => onEdit(comment)} />
-          <SheetRow title={`Delete ${kind}`} danger onPress={() => onDelete(comment)} />
+          <SheetRow title={t(isReply ? "takes.comment.editReply" : "takes.comment.editComment")} onPress={() => onEdit(comment)} />
+          <SheetRow title={t(isReply ? "takes.comment.deleteReply" : "takes.comment.deleteComment")} danger onPress={() => onDelete(comment)} />
         </>
       ) : null}
     </BottomSheet>

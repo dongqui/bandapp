@@ -1,4 +1,5 @@
 import type { TakeComment } from "@bandapp/types";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { fmtClock } from "@/lib/time";
 import { useTheme } from "@/theme";
@@ -7,10 +8,11 @@ import type { CommentThread as Thread } from "./threads";
 
 function ReplyLink({ onPress }: { onPress: () => void }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   return (
     <PressableOpacity onPress={onPress} style={{ paddingVertical: 2 }}>
       <AppText variant="small" color={colors.textFaint}>
-        Reply
+        {t("takes.comment.reply")}
       </AppText>
     </PressableOpacity>
   );
@@ -41,9 +43,10 @@ function ActionRow({ mine, onReply, onActions, marginTop }: { mine: boolean; onR
 /** updatedAt이 있으면 "· edited" (2026-09-09 스펙 결정 10) */
 function EditedMark() {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   return (
     <AppText variant="small" color={colors.textFaint}>
-      · edited
+      {t("takes.comment.edited")}
     </AppText>
   );
 }
@@ -104,6 +107,7 @@ export function CommentThread({
   onMoreReplies: () => void;
 }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const { comment, replies } = thread;
   const visible = replies.slice(0, shownReplies);
   const hidden = replies.length - visible.length;
@@ -128,13 +132,13 @@ export function CommentThread({
         </PressableOpacity>
         <ActionRow mine={mine(comment)} onReply={() => onReply(comment)} onActions={() => onActions(comment)} marginTop={6} />
         {replies.length > 0 && visible.length === 0 ? (
-          <RepliesLink label={`View replies (${replies.length})`} onPress={onMoreReplies} marginTop={10} />
+          <RepliesLink label={t("takes.comment.viewReplies", { n: replies.length })} onPress={onMoreReplies} marginTop={10} />
         ) : null}
         {visible.map((r) => (
           <ReplyRow key={r.id} reply={r} mine={mine(r)} onReply={() => onReply(r)} onActions={() => onActions(r)} />
         ))}
         {visible.length > 0 && hidden > 0 ? (
-          <RepliesLink label={`View more replies (${hidden})`} onPress={onMoreReplies} marginTop={12} />
+          <RepliesLink label={t("takes.comment.viewMoreReplies", { n: hidden })} onPress={onMoreReplies} marginTop={12} />
         ) : null}
       </View>
     </View>

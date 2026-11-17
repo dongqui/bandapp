@@ -82,14 +82,14 @@ export function TabBar({
       <View style={[frame, { flex: 1, flexDirection: "row", gap: 2, padding: 5, borderRadius: 31 }]}>
         {cell(
           "sessions",
-          "Sessions",
+          t("tabs.sessions"),
           <Svg width={22} height={20} viewBox="0 0 22 20" fill="none">
             <Path d="M3 8v4M7 5v10M11 2v16M15 6v8M19 9v2" stroke={fg("sessions")} strokeWidth={1.8} strokeLinecap="round" />
           </Svg>,
         )}
         {cell(
           "band",
-          "Band",
+          t("tabs.band"),
           <Svg width={22} height={20} viewBox="0 0 22 20" fill="none">
             <Circle cx={8.5} cy={6.5} r={3.2} stroke={fg("band")} strokeWidth={1.7} />
             <Path
@@ -122,7 +122,7 @@ export function TabBar({
         )}
         {cell(
           "me",
-          "Me",
+          t("tabs.me"),
           <View
             style={{
               borderRadius: 13,
@@ -137,7 +137,7 @@ export function TabBar({
       </View>
       <PressableOpacity
         onPress={onPressRecord}
-        accessibilityLabel="New session"
+        accessibilityLabel={t("tabs.newSession")}
         style={[frame, { width: 62, height: 62, borderRadius: 31, alignItems: "center", justifyContent: "center" }]}
       >
         <View

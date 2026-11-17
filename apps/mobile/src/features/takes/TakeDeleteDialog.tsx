@@ -1,4 +1,5 @@
 import type { Take } from "@bandapp/types";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/ui";
 
 /**
@@ -6,15 +7,22 @@ import { ConfirmDialog } from "@/ui";
  * 번호 대신 이름. 타임라인과 Take Feedback 둘 다 쓴다. take가 null이면 닫힌 상태.
  */
 export function TakeDeleteDialog({ take, busy, onConfirm, onCancel }: { take: Take | null; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+  const { t } = useTranslation();
   if (!take) return null;
-  const comments = take.commentCount > 0 ? `Its ${take.commentCount} ${take.commentCount === 1 ? "comment" : "comments"} will be deleted too. ` : "";
+  // 문장을 이어 붙이지 않고 코멘트 수에 따라 통문장 키를 고른다 (언어마다 어순이 다르다)
+  const body =
+    take.commentCount === 0
+      ? t("takes.delete.body")
+      : take.commentCount === 1
+        ? t("takes.delete.bodyOneComment")
+        : t("takes.delete.bodyComments", { n: take.commentCount });
   return (
     <ConfirmDialog
       visible
-      title={`Delete ${take.name}?`}
-      body={`${comments}Other takes keep their numbers. This can’t be undone.`}
-      primary={{ label: "Delete take", danger: true, onPress: onConfirm }}
-      cancelLabel="Cancel"
+      title={t("takes.delete.title", { name: take.name })}
+      body={body}
+      primary={{ label: t("takes.delete.primary"), danger: true, onPress: onConfirm }}
+      cancelLabel={t("common.cancel")}
       onCancel={() => (busy ? undefined : onCancel())}
       busy={busy}
     />

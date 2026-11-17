@@ -1,5 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { KeyboardAvoidingView, TextInput, View } from "react-native";
 import { useApi } from "@/api";
 import { useCurrentBandContext } from "@/features/band/CurrentBandProvider";
@@ -14,6 +15,7 @@ export function OnboardingScreen() {
   const router = useRouter();
   const toast = useToast();
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const { setCurrentBand, refreshBands } = useCurrentBandContext();
   const [mode, setMode] = useState<Mode>("menu");
   const [name, setName] = useState("");
@@ -30,7 +32,7 @@ export function OnboardingScreen() {
       await refreshBands(); // bandGate가 새 밴드를 보고 온보딩으로 되돌리지 않도록 리스트를 먼저 갱신
       router.replace("/");
     } catch {
-      toast.show("팀 만들기에 실패했어요. 다시 시도해 주세요.");
+      toast.show(t("onboarding.createFailed"));
     } finally {
       setBusy(false);
     }
@@ -39,7 +41,7 @@ export function OnboardingScreen() {
   function openInvite() {
     const token = parseInviteToken(inviteInput);
     if (!token) {
-      toast.show("초대 링크를 확인해 주세요.");
+      toast.show(t("onboarding.invalidInvite"));
       return;
     }
     router.push(`/invite/${token}`);
@@ -55,7 +57,7 @@ export function OnboardingScreen() {
       >
         {mode === "menu" && (
           <>
-            <AppText variant="title">함께 연습할{"\n"}팀을 만들어볼까요?</AppText>
+            <AppText variant="title">{t("onboarding.title")}</AppText>
             <View style={{ height: 20 }} />
             <PressableOpacity
               onPress={() => setMode("create")}
@@ -68,7 +70,7 @@ export function OnboardingScreen() {
               }}
             >
               <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.bg }}>
-                새 팀 만들기
+                {t("onboarding.create")}
               </AppText>
             </PressableOpacity>
             <PressableOpacity
@@ -84,7 +86,7 @@ export function OnboardingScreen() {
               }}
             >
               <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
-                초대 링크로 참가
+                {t("onboarding.join")}
               </AppText>
             </PressableOpacity>
           </>
@@ -92,9 +94,9 @@ export function OnboardingScreen() {
         {mode === "create" && (
           <>
             <PressableOpacity onPress={() => setMode("menu")} style={{ alignSelf: "flex-start" }}>
-              <AppText variant="caption">← 뒤로</AppText>
+              <AppText variant="caption">{t("onboarding.back")}</AppText>
             </PressableOpacity>
-            <AppText variant="title">팀 이름을 정해주세요</AppText>
+            <AppText variant="title">{t("onboarding.nameTitle")}</AppText>
             <TextInput
               value={name}
               onChangeText={setName}
@@ -126,7 +128,7 @@ export function OnboardingScreen() {
               }}
             >
               <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.bg }}>
-                만들기
+                {t("onboarding.createSubmit")}
               </AppText>
             </PressableOpacity>
           </>
@@ -134,9 +136,9 @@ export function OnboardingScreen() {
         {mode === "join" && (
           <>
             <PressableOpacity onPress={() => setMode("menu")} style={{ alignSelf: "flex-start" }}>
-              <AppText variant="caption">← 뒤로</AppText>
+              <AppText variant="caption">{t("onboarding.back")}</AppText>
             </PressableOpacity>
-            <AppText variant="title">초대 링크를 붙여넣어 주세요</AppText>
+            <AppText variant="title">{t("onboarding.inviteTitle")}</AppText>
             <TextInput
               value={inviteInput}
               onChangeText={setInviteInput}
@@ -166,7 +168,7 @@ export function OnboardingScreen() {
               }}
             >
               <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.bg }}>
-                참가하기
+                {t("onboarding.joinSubmit")}
               </AppText>
             </PressableOpacity>
           </>

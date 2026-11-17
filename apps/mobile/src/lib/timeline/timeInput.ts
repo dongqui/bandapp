@@ -52,7 +52,10 @@ export interface TimeInputContext extends Neighbors {
   durationMs: number;
 }
 
-export type TimeInputResult = { startMs: number; endMs: number } | { error: string };
+/** 검증 실패 코드 — 문구는 화면이 i18n의 `timeline.timeError.<code>`로 만든다. time은 문구에 넣을 경계 시각 */
+export type TimeInputErrorCode = "format" | "tooShort" | "overlapPrev" | "pastEnd" | "overlapNext";
+
+export type TimeInputResult = { startMs: number; endMs: number } | { error: TimeInputErrorCode; time?: string };
 
 /** 입력 칸 하나 — 사용자가 친 자리수, 또는 안 건드린 칸의 초안 ms 그대로 (초 단위로 내리면 이웃 경계에 맞춘 값이 겹침으로 오판된다) */
 export type TimeField = string | { ms: number };
@@ -63,20 +66,20 @@ function fieldMs(f: TimeField): number | null {
   return sec === null ? null : sec * 1000;
 }
 
-/** 디자인의 검증 순서와 문구. 통과하면 ms 범위 */
+/** 디자인의 검증 순서. 통과하면 ms 범위, 아니면 오류 코드 (문구는 i18n 리소스에) */
 export function validateTimeInput(start: TimeField, end: TimeField, ctx: TimeInputContext): TimeInputResult {
   const startMs = fieldMs(start);
   const endMs = fieldMs(end);
-  if (startMs === null || endMs === null) return { error: "Use m:ss or h:mm:ss, like 12:30." };
-  if (endMs - startMs < 1000) return { error: "End has to be at least 1 second after start." };
+  if (startMs === null || endMs === null) return { error: "format" };
+  if (endMs - startMs < 1000) return { error: "tooShort" };
   if (ctx.prevEndMs !== null && startMs < ctx.prevEndMs) {
-    return { error: `Start overlaps the previous take (ends ${secToClockInput(Math.ceil(ctx.prevEndMs / 1000))}).` };
+    return { error: "overlapPrev", time: secToClockInput(Math.ceil(ctx.prevEndMs / 1000)) };
   }
   const hi = Math.min(ctx.nextStartMs ?? ctx.durationMs, ctx.durationMs);
   if (endMs > hi) {
     return hi >= ctx.durationMs
-      ? { error: `End is past the end of the recording (${secToClockInput(ctx.durationMs / 1000)}).` }
-      : { error: `End overlaps the next take (starts ${secToClockInput(hi / 1000)}).` };
+      ? { error: "pastEnd", time: secToClockInput(ctx.durationMs / 1000) }
+      : { error: "overlapNext", time: secToClockInput(hi / 1000) };
   }
   return { startMs, endMs };
 }

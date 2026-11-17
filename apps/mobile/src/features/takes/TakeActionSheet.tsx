@@ -1,4 +1,5 @@
 import type { Take } from "@bandapp/types";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { fmtClock } from "@/lib/time";
 import { useTheme } from "@/theme";
@@ -23,6 +24,7 @@ export function TakeActionSheet({
   onDelete: (take: Take) => void;
 }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   return (
     <BottomSheet visible={take !== null} onClose={onClose}>
       {take ? (
@@ -32,9 +34,9 @@ export function TakeActionSheet({
               {`${take.name} · ${fmtClock(take.startMs / 1000)} – ${fmtClock(take.endMs / 1000)}`}
             </AppText>
           </View>
-          {onEdit ? <SheetRow title="Edit take" onPress={() => onEdit(take)} /> : null}
-          <SheetRow title="Rename take" onPress={() => onRename(take)} />
-          <SheetRow title="Delete take" danger onPress={() => onDelete(take)} />
+          {onEdit ? <SheetRow title={t("takes.action.edit")} onPress={() => onEdit(take)} /> : null}
+          <SheetRow title={t("takes.action.rename")} onPress={() => onRename(take)} />
+          <SheetRow title={t("takes.action.delete")} danger onPress={() => onDelete(take)} />
         </>
       ) : null}
     </BottomSheet>

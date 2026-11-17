@@ -13,7 +13,7 @@
 - **검출기 전처리(Python 워커).** POC의 YAMNet/PANNs 등으로 음악 구간 후보를 먼저 뽑아 `planChunks()`를 "후보 구간 목록"으로 교체. Gemini 토큰과 시간을 줄인다. 모델 선정이 선행돼야 한다.
 - **gap-merge 옵션.** 떨어진 후보를 N초 이내면 합치는 규칙. 지금은 Gemini 프롬프트가 담당한다.
 - **take 분할·병합.** 경계 편집·삭제·이름 변경([2026-09-11 스펙 B](superpowers/specs/2026-09-11-take-editing-design.md))과 수동 추가(2026-10-08) 다음 단계. 번호/이름 재배치 결정이 따라온다. 두 구간 합치기(PRD §14)는 [2026-11-17 이슈 묶음](issues/2026-11-17-pre-launch.md)에서 미뤘다.
-- **재컷 스위퍼.** `takes.audio_status = updating`에 1시간 이상 머문 take를 failed로 돌린다 (워커가 죽고 DLQ까지 소진된 경우). 재컷은 단일 컨슈머 분석 큐(`MaxNumberOfMessages: 1`, 순차 루프, heartbeat 최대 3시간)를 분석 잡과 같이 쓰므로, 진행 중인 분석 뒤에 몇 시간씩 밀려 있을 수 있다 — 스위퍼는 세션이 `analyzing` 중인지(또는 워커가 실제로 잡을 집은 시점부터 경과 시간을 잼) 확인해, 대기 중일 뿐인 take를 failed로 오판하면 안 된다. 근본 해결은 재컷 전용 큐 분리.
+- **재컷 스위퍼.** `takes.audio_status = updating`에 1시간 이상 머문 take를 failed로 돌린다 (워커가 죽고 DLQ까지 소진된 경우). 세션용 스위퍼(`session-sweeper.service.ts`, 2026-11-17)에 같은 주기로 얹을 수 있다. 재컷은 단일 컨슈머 분석 큐(`MaxNumberOfMessages: 1`, 순차 루프, heartbeat 최대 3시간)를 분석 잡과 같이 쓰므로, 진행 중인 분석 뒤에 몇 시간씩 밀려 있을 수 있다 — 스위퍼는 세션이 `analyzing` 중인지(또는 워커가 실제로 잡을 집은 시점부터 경과 시간을 잼) 확인해, 대기 중일 뿐인 take를 failed로 오판하면 안 된다. 근본 해결은 재컷 전용 큐 분리.
 - **워커 e2e(실 Postgres)로 `analyzing` 가드 두 곳을 실제로 검증.** 지금 단위 테스트의 가짜 DB는 where 조건을 보지 않는다.
 
 ## 재생·피드백
@@ -53,5 +53,5 @@
 - **세션 삭제 API와 R2 객체 정리.** 세션을 지울 때 원본·take 객체, 피크 사이드카(`peaks.bin`)를 함께 지운다. take 객체 키가 `{takeId}-v{n}.m4a` 패턴도 있다.
 - **만료된 multipart 업로드.** 버킷 수명주기 규칙이 7일 뒤 자동 중단한다. `recordings.upload_status=pending`으로 남은 행을 같이 정리하는 배치가 필요하다.
 - **Gemini 파일 정리 실패 재시도.** 지금은 경고 로그만 남긴다.
-- **`analyzing`에 1시간 이상 머문 세션을 자동으로 failed로 돌리는 스위퍼.** 지금은 사용자의 retry(1시간 뒤 허용)에 의존한다.
+- **스위퍼가 대기 중인 세션을 멈춘 것으로 오판.** 다른 분석 뒤에서 1시간 넘게 큐에 대기한 세션은 `updatedAt`이 갱신되지 않아 스위퍼가 failed로 돌린다 ([2026-11-17 스펙](superpowers/specs/2026-11-17-analysis-sweeper-design.md) 알려진 한계). 사용자가 retry하면 복구된다. 워커 증설이나 큐 분리 때 같이 해결.
 - **중복 전달 경합에서 진 워커가 올린 take 객체는 세션이 ready라 prefix 정리가 다시 돌지 않아 남는다.** 드물지만 세션 삭제 정리 배치에서 함께 처리.

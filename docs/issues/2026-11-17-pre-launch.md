@@ -42,18 +42,21 @@ PL-4는 PL-6·PL-7이 건드리는 화면(녹음, take 플레이어)의 문구�
 
 **작업**
 
-- [ ] 워커 프로세스에 주기 실행 스위퍼 추가 (지금 스케줄러는 없고 `analysis.consumer.ts`의 heartbeat `setInterval`뿐이다)
-- [ ] `analyzing`이고 `updatedAt`이 기준 시간을 넘긴 세션을 `failed`로 전환, `analysisError`에 사유 기록
-- [ ] 정상 실패 경로와 같은 후처리를 탄다 — 분석 시간 차감 환불(`analysis_charges`), 필요하면 실패 알림
-- [ ] 워커가 실제로 처리 중인 긴 분석(heartbeat 최대 3시간)을 오판하지 않게 한다. 처리 중에 `updatedAt`을 갱신하는지 확인하고, 안 하면 갱신을 붙인다
-- [ ] 단위 테스트 + 실 Postgres e2e (가짜 DB는 where 조건을 보지 않는다 — 백로그 "워커 e2e" 항목)
+- [x] 워커 프로세스에 주기 실행 스위퍼 추가 (지금 스케줄러는 없고 `analysis.consumer.ts`의 heartbeat `setInterval`뿐이다)
+- [x] `analyzing`이고 `updatedAt`이 기준 시간을 넘긴 세션을 `failed`로 전환, `analysisError`에 사유 기록
+- [x] 정상 실패 경로와 같은 후처리를 탄다 — 분석 시간 차감 환불(`analysis_charges`), 필요하면 실패 알림
+- [x] 워커가 실제로 처리 중인 긴 분석(heartbeat 최대 3시간)을 오판하지 않게 한다. 처리 중에 `updatedAt`을 갱신하는지 확인하고, 안 하면 갱신을 붙인다
+- [x] 단위 테스트 + 실 Postgres e2e (가짜 DB는 where 조건을 보지 않는다 — 백로그 "워커 e2e" 항목)
 
 **완료 조건.** 큐에 없는 `analyzing` 세션이 기준 시간 뒤 사람 손 없이 `failed`가 되고, 차감된 시간이 돌아오며, 앱에서 retry할 수 있다. 진행 중인 3시간짜리 분석은 건드리지 않는다.
 
-**결정 필요**
+**결정 (2026-11-17)**
 
-- 기준 시간: retry 허용과 같은 1시간으로 둘지, heartbeat 한도에 맞춰 더 길게 둘지
-- 재컷 스위퍼(`takes.audio_status = updating` 1시간 이상, 백로그)를 같은 스위퍼에 넣을지. 같은 큐를 쓰므로 대기 중인 take를 오판하지 않는 조건이 추가로 필요하다
+- 기준 시간은 retry 허용과 같은 1시간. 워커가 청크·take마다 `updatedAt`을 갱신하므로 "진전 없이 1시간"이다
+- 재컷 스위퍼는 넣지 않았다 — 백로그에 남긴다
+- 실패 푸시 알림은 넣지 않았다 — 알림 종류에 실패가 없다
+
+**상태.** 구현 완료 (브랜치 `feat/analysis-sweeper`). [스펙](../superpowers/specs/2026-11-17-analysis-sweeper-design.md) · [계획](../superpowers/plans/2026-11-17-analysis-sweeper.md)
 
 ---
 

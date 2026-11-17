@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TakeCandidate } from "@bandapp/types";
 import type { BillingChargeService, ReserveResult } from "../billing/billing-charge.service.js";
+import { planChunks } from "../analysis/chunking.js";
 import type { GeminiService } from "../analysis/gemini.service.js";
 import type { Db } from "../db/db.module.js";
 import type { StorageService } from "../storage/storage.service.js";
@@ -21,6 +22,11 @@ function fakeCharges(result: ReserveResult = { ok: true, alreadyCharged: false }
   return { charges, calls };
 }
 
+/** 진행 표시 갱신 — updatedAt 하나만 바꾼다 (2026-11-17 스펙). */
+function isTouch(v: Record<string, unknown>): boolean {
+  return Object.keys(v).length === 1 && "updatedAt" in v;
+}
+
 /**
  * drizzle 대신 이 서비스가 쓰는 최소 표면만 흉내 낸다.
  * `staleOnReady`는 중복 전달 경합 테스트용 — true면 마무리 트랜잭션의 ready 갱신이 0행을 반환해서
@@ -29,7 +35,7 @@ function fakeCharges(result: ReserveResult = { ok: true, alreadyCharged: false }
 function fakeDb(
   session: { id: string; bandId: string; status: string } | undefined,
   recording = { objectKey: "bands/b/sessions/s/original.m4a" },
-  opts: { staleOnReady?: boolean; failReadyTx?: boolean } = {},
+  opts: { staleOnReady?: boolean; failReadyTx?: boolean; failTouch?: boolean } = {},
 ) {
   const state = {
     session,
@@ -49,9 +55,11 @@ function fakeDb(
           where: (_cond: unknown) => {
             state.updates.push(v);
             state.guardedWhereCalls += 1;
+            // 진행 표시(updatedAt만 든 갱신)만 골라 실패시킨다 — 분석이 그래도 끝까지 가는지 본다.
+            const rejects = opts.failTouch === true && isTouch(v);
             return {
               // drizzle의 QueryPromise는 .returning() 없이 await해도 동작한다 — thenable로 흉내 낸다.
-              then: (resolve: (v: undefined) => void) => resolve(undefined),
+              then: (resolve: (v: undefined) => void, reject: (e: Error) => void) => (rejects ? reject(new Error("touch failed")) : resolve(undefined)),
               returning: async () => (v.status === "ready" && opts.staleOnReady ? [] : [{ id: session?.id }]),
             };
           },
@@ -461,6 +469,48 @@ describe("SessionAnalysisService.run", () => {
       expect(state.updates.at(-1)).toMatchObject({ status: "ready" });
       expect(state.updates.some((u) => u.status === "failed")).toBe(false);
       expect(h.calls).toEqual(["s"]);
+    });
+  });
+  describe("진행 표시 (2026-11-17 스펙)", () => {
+    // 30분 → 청크 2개. 청크마다 겹치지 않는 후보를 하나씩 돌려줘 take도 2개가 된다.
+    const gemini = {
+      analyzeFile: async () => [{ startMs: 1 * MIN, endMs: 5 * MIN, type: "PERFORMANCE", confidence: 0.9 }] as TakeCandidate[],
+    } as unknown as GeminiService;
+
+    it("청크와 take가 하나 끝날 때마다 updatedAt을 갱신한다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" });
+      const { storage } = fakeStorage();
+      const { ffmpeg } = fakeFfmpeg(30 * MIN);
+      const { charges } = fakeCharges();
+      await new SessionAnalysisService(db, storage, gemini, ffmpeg, charges, tmp, 0).run("s");
+      const chunks = planChunks(30 * MIN).length;
+      expect(chunks).toBe(2);
+      expect(state.insertedTakes).toHaveLength(2);
+      expect(state.updates.filter(isTouch)).toHaveLength(chunks + state.insertedTakes.length);
+      expect(state.updates.at(-1)).toMatchObject({ status: "ready" });
+    });
+
+    it("진행 표시 갱신이 실패해도 분석은 ready로 끝난다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" }, undefined, { failTouch: true });
+      const { storage } = fakeStorage();
+      const { ffmpeg } = fakeFfmpeg(30 * MIN);
+      const { charges, calls } = fakeCharges();
+      await new SessionAnalysisService(db, storage, gemini, ffmpeg, charges, tmp, 0).run("s");
+      expect(state.updates.at(-1)).toMatchObject({ status: "ready" });
+      expect(state.updates.some((u) => u.status === "failed")).toBe(false);
+      expect(calls.refund).toEqual([]);
+      expect(state.insertedTakes).toHaveLength(2);
+    });
+
+    it("Gemini가 실패한 청크에서는 갱신하지 않는다", async () => {
+      const { db, state } = fakeDb({ id: "s", bandId: "b", status: "analyzing" });
+      const { storage } = fakeStorage();
+      const { ffmpeg } = fakeFfmpeg(30 * MIN);
+      const { charges } = fakeCharges();
+      const failing = { analyzeFile: async () => { throw new Error("boom"); } } as unknown as GeminiService;
+      await new SessionAnalysisService(db, storage, failing, ffmpeg, charges, tmp, 0).run("s");
+      expect(state.updates.filter(isTouch)).toHaveLength(0);
+      expect(state.updates.at(-1)).toMatchObject({ status: "failed" });
     });
   });
 });

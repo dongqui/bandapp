@@ -112,6 +112,7 @@ export class SessionAnalysisService {
       const candidates: TakeCandidate[] = [];
       for (const chunk of chunks) {
         candidates.push(...(await this.analyzeChunk(original, chunk, workDir)));
+        await this.touch(sessionId);
       }
       // 경계는 앞뒤 5초 여유를 둔다 — 카운트인과 마지막 울림까지 take에 담기게 (2026-10-02)
       // 수동 take 구간은 Gemini 후보에서 도려낸다 — 사용자가 직접 만든 take가 분석 결과와 겹치지 않게 (2026-10-08)
@@ -134,6 +135,7 @@ export class SessionAnalysisService {
         // R2 업로드가 끝났으니 로컬 사본은 바로 지운다 — take 여러 개가 쌓이는 동안 임시 디스크가
         // 꽉 차는 걸 막는다. 스펙 테스트의 가짜 ffmpeg는 파일을 실제로 만들지 않으니 ENOENT는 무시한다.
         await unlink(output).catch(() => undefined);
+        await this.touch(sessionId);
         rows.push({
           id: takeId,
           sessionId,
@@ -260,6 +262,22 @@ export class SessionAnalysisService {
       return null;
     } finally {
       await unlink(path).catch(() => undefined);
+    }
+  }
+
+  /**
+   * 진행 표시 (2026-11-17 스펙): 청크·take 하나가 끝날 때마다 updatedAt을 갱신한다. 스위퍼와 수동 retry가
+   * "진전 없이 ANALYSIS_STALE_MS"를 멈춘 분석으로 보므로, 이게 없으면 오래 걸리는 정상 분석이 오판된다.
+   * 표시일 뿐이라 실패해도 분석은 계속한다. analyzing이 아니면(스위퍼나 다른 전달이 이미 처리) 건드리지 않는다.
+   */
+  private async touch(sessionId: string): Promise<void> {
+    try {
+      await this.db
+        .update(sessions)
+        .set({ updatedAt: new Date() })
+        .where(and(eq(sessions.id, sessionId), eq(sessions.status, "analyzing")));
+    } catch (err) {
+      this.logger.warn(`session ${sessionId}: progress touch failed: ${String(err)}`);
     }
   }
 

@@ -58,29 +58,29 @@ describe("validateTimeInput", () => {
     expect(validateTimeInput("50", "500", ctx)).toEqual({ startMs: 50_000, endMs: 300_000 });
   });
   it("형식 오류", () => {
-    expect(validateTimeInput("", "230", ctx)).toEqual({ error: "Use m:ss or h:mm:ss, like 12:30." });
-    expect(validateTimeInput("175", "230", ctx)).toEqual({ error: "Use m:ss or h:mm:ss, like 12:30." });
+    expect(validateTimeInput("", "230", ctx)).toEqual({ error: "format" });
+    expect(validateTimeInput("175", "230", ctx)).toEqual({ error: "format" });
   });
   it("끝이 시작 + 1초보다 앞이면", () => {
-    expect(validateTimeInput("100", "100", ctx)).toEqual({ error: "End has to be at least 1 second after start." });
-    expect(validateTimeInput("100", "59", ctx)).toEqual({ error: "End has to be at least 1 second after start." });
+    expect(validateTimeInput("100", "100", ctx)).toEqual({ error: "tooShort" });
+    expect(validateTimeInput("100", "59", ctx)).toEqual({ error: "tooShort" });
   });
   it("앞 take와 겹치면 — 앞 take 끝을 올림해 알려 준다", () => {
-    expect(validateTimeInput("49", "230", ctx)).toEqual({ error: "Start overlaps the previous take (ends 0:50)." });
-    expect(validateTimeInput("50", "230", { ...ctx, prevEndMs: 50_500 })).toEqual({ error: "Start overlaps the previous take (ends 0:51)." });
+    expect(validateTimeInput("49", "230", ctx)).toEqual({ error: "overlapPrev", time: "0:50" });
+    expect(validateTimeInput("50", "230", { ...ctx, prevEndMs: 50_500 })).toEqual({ error: "overlapPrev", time: "0:51" });
   });
   it("뒤 take와 겹치면 — 뒤 take 시작을 내림해 알려 준다", () => {
-    expect(validateTimeInput("100", "501", ctx)).toEqual({ error: "End overlaps the next take (starts 5:00)." });
-    expect(validateTimeInput("100", "501", { ...ctx, nextStartMs: 300_900 })).toEqual({ error: "End overlaps the next take (starts 5:00)." });
+    expect(validateTimeInput("100", "501", ctx)).toEqual({ error: "overlapNext", time: "5:00" });
+    expect(validateTimeInput("100", "501", { ...ctx, nextStartMs: 300_900 })).toEqual({ error: "overlapNext", time: "5:00" });
   });
   it("뒤 take가 없고 녹음 끝을 넘으면", () => {
-    expect(validateTimeInput("100", "1001", { ...ctx, nextStartMs: null })).toEqual({ error: "End is past the end of the recording (10:00)." });
+    expect(validateTimeInput("100", "1001", { ...ctx, nextStartMs: null })).toEqual({ error: "pastEnd", time: "10:00" });
     expect(validateTimeInput("100", "1000", { ...ctx, nextStartMs: null })).toEqual({ startMs: 60_000, endMs: 600_000 });
   });
   it("안 건드린 칸은 초안의 정확한 ms를 그대로 쓴다 — 초 단위로 내리면 앞 take 끝(50.5s)에 맞춘 시작이 겹침으로 오판된다", () => {
     const c = { ...ctx, prevEndMs: 50_500 };
     expect(validateTimeInput({ ms: 50_500 }, "230", c)).toEqual({ startMs: 50_500, endMs: 150_000 });
     expect(validateTimeInput("100", { ms: 150_250 }, c)).toEqual({ startMs: 60_000, endMs: 150_250 });
-    expect(validateTimeInput({ ms: 50_500 }, { ms: 51_000 }, c)).toEqual({ error: "End has to be at least 1 second after start." });
+    expect(validateTimeInput({ ms: 50_500 }, { ms: 51_000 }, c)).toEqual({ error: "tooShort" });
   });
 });

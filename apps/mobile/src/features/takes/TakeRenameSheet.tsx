@@ -1,5 +1,6 @@
 import { defaultTakeName, TAKE_NAME_MAX, type Take } from "@bandapp/types";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TextInput, View } from "react-native";
 import { useApi } from "@/api";
 import { radius, useTheme } from "@/theme";
@@ -13,6 +14,7 @@ export function TakeRenameSheet({ take, onClose, onSaved }: { take: Take | null;
   const api = useApi();
   const toast = useToast();
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   // 열 때마다 현재 이름으로 채운다 — take는 열 때 잡아 둔 객체라 폴링으로 목록이 바뀌어도 입력이 리셋되지 않는다
@@ -27,18 +29,18 @@ export function TakeRenameSheet({ take, onClose, onSaved }: { take: Take | null;
     setSaving(true);
     try {
       await api.takes.rename(take.id, trimmed.length === 0 || trimmed === placeholder ? null : trimmed);
-      toast.show("Take renamed");
+      toast.show(t("takes.rename.renamed"));
       onSaved();
       onClose();
     } catch {
-      toast.show("Something went wrong");
+      toast.show(t("errors.generic"));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <BottomSheet visible={take !== null} onClose={onClose} title="Take name">
+    <BottomSheet visible={take !== null} onClose={onClose} title={t("takes.rename.title")}>
       <View style={{ paddingHorizontal: 4 }}>
         <TextInput
           value={value}
@@ -61,13 +63,13 @@ export function TakeRenameSheet({ take, onClose, onSaved }: { take: Take | null;
             color: colors.text,
           }}
         />
-        <AppText variant="small" style={{ marginTop: 8 }}>{`Leave empty to use ${placeholder}.`}</AppText>
+        <AppText variant="small" style={{ marginTop: 8 }}>{t("takes.rename.hint", { name: placeholder })}</AppText>
         <PressableOpacity
           onPress={() => void save()}
           disabled={saving}
           style={{ marginTop: 14, backgroundColor: colors.accent, borderRadius: radius.input, paddingVertical: 13, alignItems: "center", opacity: saving ? 0.6 : 1 }}
         >
-          <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.bg }}>{saving ? "Saving…" : "Save"}</AppText>
+          <AppText style={{ fontSize: 14, fontWeight: "600", color: colors.bg }}>{saving ? t("takes.rename.saving") : t("common.save")}</AppText>
         </PressableOpacity>
       </View>
     </BottomSheet>

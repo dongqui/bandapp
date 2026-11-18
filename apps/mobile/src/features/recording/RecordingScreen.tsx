@@ -1,6 +1,7 @@
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { dbToUnit, pushLevel } from "@/lib/metering";
 import { fmtClock, toLocalIso } from "@/lib/time";
@@ -14,6 +15,7 @@ export function RecordingScreen() {
   const state = useAudioRecorderState(recorder, 200);
   const router = useRouter();
   const toast = useToast();
+  const { t } = useTranslation();
   const { colors } = useTheme();
   const [ready, setReady] = useState(false);
   const startedAtRef = useRef<Date | null>(null);
@@ -34,7 +36,7 @@ export function RecordingScreen() {
     (async () => {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) {
-        toast.show("Microphone access is needed to record");
+        toast.show(t("recording.micDenied"));
         router.back();
         return;
       }
@@ -45,7 +47,7 @@ export function RecordingScreen() {
       recorder.record();
       setReady(true);
     })().catch(() => {
-      toast.show("Couldn’t start recording");
+      toast.show(t("recording.startFailed"));
       router.back();
     });
     return () => {
@@ -80,18 +82,18 @@ export function RecordingScreen() {
       });
     } catch {
       stoppingRef.current = false;
-      toast.show("Couldn’t save the recording");
+      toast.show(t("recording.saveFailed"));
     }
   };
 
   return (
     <Screen>
-      <MonoLabel style={{ textAlign: "center", letterSpacing: 2, paddingTop: 8 }}>REHEARSAL</MonoLabel>
+      <MonoLabel style={{ textAlign: "center", letterSpacing: 2, paddingTop: 8 }}>{t("recording.header")}</MonoLabel>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 30 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <StatusDot color={ready ? colors.recording : colors.textFaint} size={10} />
           <MonoLabel color={ready ? colors.recording : colors.textFaint} style={{ fontSize: 12, letterSpacing: 2.4 }}>
-            {ready ? "REC" : "PREPARING"}
+            {ready ? t("recording.rec") : t("recording.preparing")}
           </MonoLabel>
         </View>
         <AppText variant="monoTimer">{fmtClock(seconds)}</AppText>
@@ -104,7 +106,7 @@ export function RecordingScreen() {
         >
           <View style={{ width: 22, height: 22, borderRadius: 4, backgroundColor: colors.recording }} />
         </PressableOpacity>
-        <AppText variant="small">Stop</AppText>
+        <AppText variant="small">{t("recording.stop")}</AppText>
       </View>
     </Screen>
   );

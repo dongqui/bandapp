@@ -2,6 +2,7 @@ import { ApiError } from "@bandapp/api-client";
 import { defaultTakeName, type Take } from "@bandapp/types";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TextInput, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -100,6 +101,7 @@ function StatusLine({ text, color, dot }: { text: string; color: string; dot: bo
 /** 헤더의 "+ Add take" accent 필 (2026-10-08 디자인) */
 function AddTakeButton({ onPress }: { onPress: () => void }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   return (
     <PressableOpacity
       onPress={onPress}
@@ -123,7 +125,7 @@ function AddTakeButton({ onPress }: { onPress: () => void }) {
       <Svg width={13} height={13} viewBox="0 0 12 12" fill="none" stroke={colors.bg} strokeWidth={2} strokeLinecap="round">
         <Path d="M6 1.5v9M1.5 6h9" />
       </Svg>
-      <AppText style={{ fontSize: 14, lineHeight: 17, fontWeight: "600", color: colors.bg }}>Add take</AppText>
+      <AppText style={{ fontSize: 14, lineHeight: 17, fontWeight: "600", color: colors.bg }}>{t("timeline.addTake")}</AppText>
     </PressableOpacity>
   );
 }
@@ -192,6 +194,7 @@ export function TimelineScreen() {
   const api = useApi();
   const toast = useToast();
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { data: session } = useSession(id);
   const { data: takes, reload: reloadTakes } = useTakes(id);
@@ -305,7 +308,7 @@ export function TimelineScreen() {
   const addTake = useCallback(() => {
     const r = newTakeAt(clock.positionMs, takeList, durationMs);
     if ("error" in r) {
-      toast.show(r.error === "inside" ? `Move the playhead outside ${r.take.name} first` : "Not enough room here for a take");
+      toast.show(r.error === "inside" ? t("timeline.toast.insideTake", { name: r.take.name }) : t("timeline.toast.noRoom"));
       return;
     }
     const start = () => {
@@ -319,7 +322,7 @@ export function TimelineScreen() {
     };
     if (dirty) setPendingDiscard(() => start);
     else start();
-  }, [clock, takeList, durationMs, toast, dirty, clearTyped, draftState, ensureVisible]);
+  }, [clock, takeList, durationMs, toast, dirty, clearTyped, draftState, ensureVisible, t]);
 
   const discardNew = useCallback(() => {
     setNewTake(false);
@@ -356,8 +359,8 @@ export function TimelineScreen() {
   useEffect(() => {
     if (!clock.error || clock.error === shownErrorRef.current) return;
     shownErrorRef.current = clock.error;
-    toast.show("Couldn’t play this recording — try again");
-  }, [clock.error, toast]);
+    toast.show(t("timeline.toast.playFailed"));
+  }, [clock.error, toast, t]);
 
   const selectedTake = useMemo(() => takeList.find((t) => t.id === selectedTakeId) ?? null, [takeList, selectedTakeId]);
   /** 핸들·초안은 선택 take가 ready이고 피크가 다 로드된 뒤에만 산다 (디자인 노트 editOn). 새 take 초안은 항상 */
@@ -396,32 +399,32 @@ export function TimelineScreen() {
   }, [navigation, dirty]);
 
   const save = useCallback(async () => {
-    const t = selectedTake;
-    if (!t || saving) return;
+    const tk = selectedTake;
+    if (!tk || saving) return;
     // Retry(초안 없음)면 저장된 값 그대로 다시 보낸다
-    const d = draftState.current() ?? { startMs: t.startMs, endMs: t.endMs };
+    const d = draftState.current() ?? { startMs: tk.startMs, endMs: tk.endMs };
     setSaving(true);
     try {
-      await api.takes.update(t.id, { startMs: d.startMs, endMs: d.endMs, version: t.version });
-      toast.show("Take updated");
+      await api.takes.update(tk.id, { startMs: d.startMs, endMs: d.endMs, version: tk.version });
+      toast.show(t("timeline.toast.updated"));
       // 경계는 저장됐다 — 재컷이 끝나면 폴링이 새 값으로 초안을 다시 연다
       draftState.clear();
       reloadTakes();
     } catch (err) {
       if (err instanceof ApiError && err.code === "take_version_conflict") {
-        toast.show("Someone else edited this take — showing the latest");
+        toast.show(t("timeline.toast.conflict"));
         draftState.clear();
         setSelectedTakeId(null);
         reloadTakes();
       } else if (err instanceof ApiError && (err.code === "take_overlap" || err.code === "take_range_invalid")) {
-        toast.show(err.code === "take_overlap" ? "Can’t overlap the next take" : "Invalid take range");
+        toast.show(err.code === "take_overlap" ? t("timeline.toast.overlapNext") : t("timeline.toast.rangeInvalid"));
       } else {
-        toast.show("Something went wrong");
+        toast.show(t("errors.generic"));
       }
     } finally {
       setSaving(false);
     }
-  }, [api, draftState, reloadTakes, saving, selectedTake, toast]);
+  }, [api, draftState, reloadTakes, saving, selectedTake, toast, t]);
 
   // 카드의 "Add take" — 초안을 POST로 저장한다. 응답은 updating이라 폴링이 ready를 기다린다
   const addNew = useCallback(async () => {
@@ -430,19 +433,19 @@ export function TimelineScreen() {
     setAdding(true);
     try {
       const created = await api.takes.create(session.id, { startMs: d.startMs, endMs: d.endMs });
-      toast.show(`${created.name} added`);
+      toast.show(t("timeline.toast.added", { name: created.name }));
       pendingSelectRef.current = created.id;
       discardNew();
       reloadTakes();
     } catch (err) {
-      if (err instanceof ApiError && err.code === "take_overlap") toast.show("Can’t overlap another take");
-      else if (err instanceof ApiError && err.code === "take_range_invalid") toast.show("Invalid take range");
-      else if (err instanceof ApiError && err.code === "session_not_ready") toast.show("Can’t add a take while this session is analyzing");
-      else toast.show("Something went wrong");
+      if (err instanceof ApiError && err.code === "take_overlap") toast.show(t("timeline.toast.overlapOther"));
+      else if (err instanceof ApiError && err.code === "take_range_invalid") toast.show(t("timeline.toast.rangeInvalid"));
+      else if (err instanceof ApiError && err.code === "session_not_ready") toast.show(t("timeline.toast.sessionNotReady"));
+      else toast.show(t("errors.generic"));
     } finally {
       setAdding(false);
     }
-  }, [api, draftState, session, adding, toast, discardNew, reloadTakes]);
+  }, [api, draftState, session, adding, toast, discardNew, reloadTakes, t]);
 
   // START/END 입력 커밋 (blur·Enter). 안 건드린 칸은 초안의 정확한 ms를 쓴다. 통과하면 초안을 바꾸고 화면 밖이면 보이게 맞춘다
   const commitInputs = useCallback(() => {
@@ -450,29 +453,29 @@ export function TimelineScreen() {
     if (!d || (typedStart === null && typedEnd === null)) return;
     const r = validateTimeInput(typedStart ?? { ms: d.startMs }, typedEnd ?? { ms: d.endMs }, { ...draftState.neighbors.value, durationMs });
     if ("error" in r) {
-      setInputError(r.error);
+      setInputError(t(`timeline.timeError.${r.error}`, { time: r.time ?? "" }));
       return;
     }
     clearTyped();
     draftState.set(r);
     ensureVisible(r);
-  }, [draftState, typedStart, typedEnd, durationMs, clearTyped, ensureVisible]);
+  }, [draftState, typedStart, typedEnd, durationMs, clearTyped, ensureVisible, t]);
 
   const doDelete = () => {
-    const t = confirmDelete;
-    if (!t || deleting) return;
+    const tk = confirmDelete;
+    if (!tk || deleting) return;
     setDeleting(true);
     void api.takes
-      .remove(t.id)
+      .remove(tk.id)
       .then(() => {
-        toast.show(`${t.name} deleted`);
-        if (selectedTakeId === t.id) {
+        toast.show(t("takes.delete.deleted", { name: tk.name }));
+        if (selectedTakeId === tk.id) {
           setSelectedTakeId(null);
           draftState.clear();
         }
         reloadTakes();
       })
-      .catch(() => toast.show("Something went wrong"))
+      .catch(() => toast.show(t("errors.generic")))
       .finally(() => {
         setDeleting(false);
         setConfirmDelete(null);
@@ -480,7 +483,7 @@ export function TimelineScreen() {
   };
 
   if (!session) return <Screen>{null}</Screen>;
-  const durLabel = `${fmtDuration(session.durationSec)} · ${takeList.length === 0 ? "No takes" : `${takeList.length} Takes`}`;
+  const durLabel = `${fmtDuration(session.durationSec)} · ${takeList.length === 0 ? t("timeline.noTakes") : t("takes.takeCount", { n: takeList.length })}`;
   // 내비의 범위 텍스트 — 초안이 dirty면(새 take 포함) 초안 값, 아니면 저장된 값 (디자인 노트)
   const edited = dirty ? draftRange : null;
   const navRange = edited
@@ -490,16 +493,16 @@ export function TimelineScreen() {
       : "";
   // 내비 라벨 — 기본 이름이면 `TAKE n / N`, 이름을 붙였으면 `T n · 이름` (2026-10-02 디자인). 새 take 초안은 NEW TAKE
   const navLabel = newTake
-    ? "NEW TAKE"
+    ? t("timeline.nav.newTake")
     : !selectedTake
-      ? `${takeList.length} TAKES`
+      ? t("timeline.nav.takes", { n: takeList.length })
       : selectedTake.name === defaultTakeName(selectedTake.index)
-        ? `TAKE ${selectedTake.index + 1} / ${takeList.length}`
+        ? t("timeline.nav.takeOf", { n: selectedTake.index + 1, total: takeList.length })
         : `T${selectedTake.index + 1} · ${selectedTake.name.toUpperCase()}`;
   // 새 take 초안 중에는 ‹ ›가 초안 앞뒤의 take로 간다 (시간 순)
   const draftStart = draftRange?.startMs ?? 0;
-  const navPrev = newTake ? [...takeList].reverse().find((t) => t.startMs < draftStart) : prevTake;
-  const navNext = newTake ? takeList.find((t) => t.startMs > draftStart) : nextTake;
+  const navPrev = newTake ? [...takeList].reverse().find((x) => x.startMs < draftStart) : prevTake;
+  const navNext = newTake ? takeList.find((x) => x.startMs > draftStart) : nextTake;
   // 범위 텍스트 탭 → START/END 입력. 편집할 수 있는 take(또는 새 초안)일 때만
   const canEditTime = newTake || (selectedTake !== null && selectedTake.audioStatus === "ready" && editOn);
   const cardOn = newTake || (selectedTake !== null && (draftState.dirty || selectedTake.audioStatus !== "ready" || timeEdit));
@@ -512,7 +515,7 @@ export function TimelineScreen() {
         <PressableOpacity onPress={() => router.back()} style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", padding: 8 }}>
           <AppText style={{ fontSize: 18, lineHeight: 20, color: colors.textMuted }}>‹</AppText>
           <AppText variant="body" color={colors.textMuted}>
-            Session
+            {t("takes.backSession")}
           </AppText>
         </PressableOpacity>
         {/* 플레이헤드 위치에 새 take (2026-10-08 디자인). 파형 로딩 중이거나 이미 초안이 있으면 숨긴다 */}
@@ -521,7 +524,7 @@ export function TimelineScreen() {
       <View style={{ paddingHorizontal: space.screenX, paddingTop: 2, paddingBottom: 4, gap: 5 }}>
         {/* DEBUG는 왼쪽에 — 오른쪽 위는 Expo dev client의 톱니 버튼이 덮는다 */}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-          <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.8, color: colors.textFaint }}>TIMELINE</AppText>
+          <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.8, color: colors.textFaint }}>{t("timeline.label")}</AppText>
           {__DEV__ ? (
             <PressableOpacity onPress={() => setDebug((d) => !d)} hitSlop={8}>
               <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.8, color: debug ? colors.accent : colors.textFaint }}>DEBUG</AppText>
@@ -550,13 +553,13 @@ export function TimelineScreen() {
                 <View key={i} style={{ width: 3, height: h, borderRadius: 1.5, backgroundColor: colors.borderStronger }} />
               ))}
             </View>
-            <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.6, color: colors.textFaint }}>LOADING WAVEFORM…</AppText>
+            <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.6, color: colors.textFaint }}>{t("timeline.loadingWaveform")}</AppText>
           </View>
         ) : null}
         {!peaks.loading && peaks.source !== "hires" ? (
           <View pointerEvents="none" style={{ position: "absolute", left: 8, top: 8, backgroundColor: BADGE_BG, paddingVertical: 3, paddingHorizontal: 7, borderRadius: 8 }}>
             <AppText style={{ fontFamily: font.mono, fontSize: 9, letterSpacing: 1.3, color: colors.textFaint }}>
-              {peaks.source === "buckets" ? "ROUGH WAVEFORM" : "NO WAVEFORM"}
+              {peaks.source === "buckets" ? t("timeline.roughWaveform") : t("timeline.noWaveform")}
             </AppText>
           </View>
         ) : null}
@@ -565,7 +568,7 @@ export function TimelineScreen() {
             onPress={follow.returnToPlayhead}
             style={{ position: "absolute", right: 8, bottom: 10, backgroundColor: PILL_BG, borderWidth: 1, borderColor: colors.borderStronger, borderRadius: 15, paddingVertical: 7, paddingHorizontal: 12 }}
           >
-            <AppText style={{ fontFamily: font.mono, fontSize: 10, lineHeight: 12, letterSpacing: 1, color: colors.textSecondary }}>⟲ PLAYHEAD</AppText>
+            <AppText style={{ fontFamily: font.mono, fontSize: 10, lineHeight: 12, letterSpacing: 1, color: colors.textSecondary }}>{t("timeline.playhead")}</AppText>
           </PressableOpacity>
         ) : null}
       </View>
@@ -612,42 +615,42 @@ export function TimelineScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <AppText variant="rowTitle" numberOfLines={1}>
-                {newTake ? "New take" : selectedTake?.name}
+                {newTake ? t("timeline.card.newTake") : selectedTake?.name}
               </AppText>
-              {selectedTake?.audioStatus === "updating" ? <StatusLine text="Updating…" color={colors.accent} dot /> : null}
+              {selectedTake?.audioStatus === "updating" ? <StatusLine text={t("timeline.card.updating")} color={colors.accent} dot /> : null}
               {/* 경계는 이미 저장됐고 재컷만 실패한 상태다 (디자인 노트) */}
-              {selectedTake?.audioStatus === "failed" ? <StatusLine text="Couldn’t update audio" color={colors.danger} dot={false} /> : null}
+              {selectedTake?.audioStatus === "failed" ? <StatusLine text={t("timeline.card.audioFailed")} color={colors.danger} dot={false} /> : null}
             </View>
             {newTake ? (
               <>
-                <CardOutlineButton label="Cancel" onPress={discardNew} />
-                <CardButton label={adding ? "Adding…" : "Add take"} onPress={adding ? undefined : () => void addNew()} wide />
+                <CardOutlineButton label={t("common.cancel")} onPress={discardNew} />
+                <CardButton label={adding ? t("timeline.card.adding") : t("timeline.addTake")} onPress={adding ? undefined : () => void addNew()} wide />
               </>
             ) : draftState.dirty ? (
               <>
-                <CardOutlineButton label="Cancel" onPress={() => setPendingDiscard(() => () => undefined)} />
-                <CardButton label={saving ? "Saving…" : "Save"} onPress={saving ? undefined : () => { setTimeEdit(false); void save(); }} wide />
+                <CardOutlineButton label={t("common.cancel")} onPress={() => setPendingDiscard(() => () => undefined)} />
+                <CardButton label={saving ? t("timeline.card.saving") : t("common.save")} onPress={saving ? undefined : () => { setTimeEdit(false); void save(); }} wide />
               </>
             ) : selectedTake?.audioStatus === "failed" ? (
-              <CardButton label={saving ? "Saving…" : "Retry"} onPress={saving ? undefined : () => void save()} />
+              <CardButton label={saving ? t("timeline.card.saving") : t("timeline.card.retry")} onPress={saving ? undefined : () => void save()} />
             ) : selectedTake?.audioStatus === "updating" ? (
               // 재컷 메시지가 유실되면 서버가 failed로 바꿔 주지 않아(재전달 3회 후 DLQ로 빠질 뿐) 사용자가 직접
               // 재요청할 수 있어야 한다 — 최종 리뷰 결정. save()는 초안이 없으면 저장된 값 그대로 같은-값 PATCH를 보낸다
-              <CardOutlineButton label={saving ? "Saving…" : "Retry"} onPress={() => { if (!saving) void save(); }} />
+              <CardOutlineButton label={saving ? t("timeline.card.saving") : t("timeline.card.retry")} onPress={() => { if (!saving) void save(); }} />
             ) : (
               // 시간 입력만 열어 둔 상태 — 바뀐 게 없으니 닫기만
-              <CardOutlineButton label="Done" onPress={() => { setTimeEdit(false); clearTyped(); }} />
+              <CardOutlineButton label={t("timeline.card.done")} onPress={() => { setTimeEdit(false); clearTyped(); }} />
             )}
           </View>
           {inputsOn && draftRange ? (
             <>
               <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <TimeField label="START" digits={typedStart} fallback={secToClockInput(draftRange.startMs / 1000)} error={inputError !== ""} onChange={(d) => { setTypedStart(d); setInputError(""); }} onCommit={commitInputs} />
+                <TimeField label={t("timeline.card.start")} digits={typedStart} fallback={secToClockInput(draftRange.startMs / 1000)} error={inputError !== ""} onChange={(d) => { setTypedStart(d); setInputError(""); }} onCommit={commitInputs} />
                 <AppText style={{ color: colors.textFaint, paddingBottom: 11 }}>–</AppText>
-                <TimeField label="END" digits={typedEnd} fallback={secToClockInput(draftRange.endMs / 1000)} error={inputError !== ""} onChange={(d) => { setTypedEnd(d); setInputError(""); }} onCommit={commitInputs} />
+                <TimeField label={t("timeline.card.end")} digits={typedEnd} fallback={secToClockInput(draftRange.endMs / 1000)} error={inputError !== ""} onChange={(d) => { setTypedEnd(d); setInputError(""); }} onCommit={commitInputs} />
               </View>
               {inputError ? <AppText style={{ fontSize: 12, color: colors.danger, marginTop: -4 }}>{inputError}</AppText> : null}
-              <AppText style={{ fontSize: 12, color: colors.textFaint, marginTop: -4 }}>Or drag the handles to set start and end.</AppText>
+              <AppText style={{ fontSize: 12, color: colors.textFaint, marginTop: -4 }}>{t("timeline.card.dragHint")}</AppText>
             </>
           ) : null}
         </View>
@@ -715,10 +718,10 @@ export function TimelineScreen() {
       {pendingDiscard ? (
         <ConfirmDialog
           visible
-          title={newTake ? "Discard new take?" : "Discard changes?"}
-          body={newTake ? "The new take won’t be added." : `Take ${(selectedTake?.index ?? 0) + 1} keeps its current start and end.`}
+          title={newTake ? t("timeline.discard.titleNew") : t("timeline.discard.title")}
+          body={newTake ? t("timeline.discard.bodyNew") : t("timeline.discard.body", { n: (selectedTake?.index ?? 0) + 1 })}
           primary={{
-            label: "Discard changes",
+            label: t("timeline.discard.primary"),
             danger: true,
             onPress: () => {
               const go = pendingDiscard;
@@ -731,7 +734,7 @@ export function TimelineScreen() {
               go();
             },
           }}
-          cancelLabel="Keep editing"
+          cancelLabel={t("timeline.discard.keep")}
           onCancel={() => setPendingDiscard(null)}
         />
       ) : null}

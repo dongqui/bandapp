@@ -1,6 +1,7 @@
 import type { InvitePreview } from "@bandapp/types";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { useApi } from "@/api";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -13,6 +14,7 @@ export function InviteLandingScreen() {
   const api = useApi();
   const router = useRouter();
   const toast = useToast();
+  const { t } = useTranslation();
   const { state } = useAuth();
   const { setCurrentBand, refreshBands } = useCurrentBandContext();
   const [preview, setPreview] = useState<InvitePreview | null>(null);
@@ -58,10 +60,10 @@ export function InviteLandingScreen() {
       }
       setCurrentBand(result.bandId); // 참가한 밴드가 현재 밴드로 (기획서 14장)
       await refreshBands(); // bandGate가 새 밴드를 보고 온보딩으로 되돌리지 않도록 리스트를 먼저 갱신
-      toast.show(`${preview?.band.name ?? "팀"}에 참가했어요.`);
+      toast.show(preview ? t("invites.joined", { band: preview.band.name }) : t("invites.joinedFallback"));
       router.replace("/");
     } catch {
-      toast.show("팀 참가에 실패했어요. 다시 시도해 주세요.");
+      toast.show(t("invites.joinFailed"));
     } finally {
       setJoining(false);
     }
@@ -71,7 +73,7 @@ export function InviteLandingScreen() {
     return (
       <Screen>
         <View style={{ flex: 1, justifyContent: "center", gap: 12, paddingHorizontal: 24 }}>
-          <AppText>초대장을 찾을 수 없어요.{"\n"}링크가 만료됐을 수 있어요.</AppText>
+          <AppText>{t("invites.notFound")}</AppText>
         </View>
       </Screen>
     );
@@ -84,28 +86,34 @@ export function InviteLandingScreen() {
         <AppText variant="title">{preview.band.name}</AppText>
         {alreadyMember ? (
           <>
-            <AppText>이미 {preview.band.name}의 멤버예요.</AppText>
+            <AppText>{t("invites.alreadyMember", { band: preview.band.name })}</AppText>
             <PressableOpacity
               onPress={() => {
                 if (joinedBandId) setCurrentBand(joinedBandId);
                 router.replace("/");
               }}
             >
-              <AppText>팀으로 이동</AppText>
+              <AppText>{t("invites.goToBand")}</AppText>
             </PressableOpacity>
           </>
         ) : (
           <>
             <AppText>
-              {preview.invitedBy.displayName ?? "멤버"}님이{"\n"}
-              {preview.band.name}에 초대했어요.
+              {t("invites.invitedBy", {
+                name: preview.invitedBy.displayName ?? t("invites.someone"),
+                band: preview.band.name,
+              })}
             </AppText>
-            <AppText variant="caption">멤버 {preview.band.memberCount}명</AppText>
+            <AppText variant="caption">
+              {preview.band.memberCount === 1
+                ? t("invites.memberOne")
+                : t("invites.membersMany", { n: preview.band.memberCount })}
+            </AppText>
             {state.status !== "authenticated" && (
-              <AppText variant="caption">팀에 참가하려면 로그인해 주세요.</AppText>
+              <AppText variant="caption">{t("invites.signInHint")}</AppText>
             )}
             <PressableOpacity onPress={join} disabled={joining}>
-              <AppText>{state.status === "authenticated" ? "팀 참가하기" : "로그인하고 참가하기"}</AppText>
+              <AppText>{state.status === "authenticated" ? t("invites.join") : t("invites.signInAndJoin")}</AppText>
             </PressableOpacity>
           </>
         )}

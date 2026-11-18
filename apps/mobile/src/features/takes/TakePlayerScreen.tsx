@@ -1,6 +1,7 @@
 import type { CommentTarget, Take, TakeComment } from "@bandapp/types";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { FlatList, KeyboardAvoidingView, View } from "react-native";
 import { useApi } from "@/api";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -44,6 +45,7 @@ export function TakePlayerScreen() {
   const api = useApi();
   const toast = useToast();
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const { state: authState } = useAuth();
   const meId = authState.status === "authenticated" ? authState.user.id : undefined;
 
@@ -51,11 +53,11 @@ export function TakePlayerScreen() {
   const take = useMemo(() => {
     if (!session) return undefined;
     if (isOriginal) {
-      return { id: "orig", name: "Original recording", durationSec: session.durationSec, peaks: session.peaks, audioStatus: "ready" as const };
+      return { id: "orig", name: t("takes.original"), durationSec: session.durationSec, peaks: session.peaks, audioStatus: "ready" as const };
     }
-    const t = (takes ?? []).find((x) => x.id === takeId);
-    return t ? { id: t.id, name: t.name, durationSec: t.durationSec, peaks: t.peaks, audioStatus: t.audioStatus } : undefined;
-  }, [session, takes, takeId, isOriginal]);
+    const found = (takes ?? []).find((x) => x.id === takeId);
+    return found ? { id: found.id, name: found.name, durationSec: found.durationSec, peaks: found.peaks, audioStatus: found.audioStatus } : undefined;
+  }, [session, takes, takeId, isOriginal, t]);
   /** "···" 메뉴용 원본 Take — 원본 녹음에는 메뉴가 없다 (2026-10-02 디자인 takeCanEdit) */
   const fullTake = useMemo(() => (isOriginal ? null : ((takes ?? []).find((x) => x.id === takeId) ?? null)), [takes, takeId, isOriginal]);
 
@@ -105,7 +107,7 @@ export function TakePlayerScreen() {
     void api.comments
       .remove(c.id)
       .then(() => {
-        toast.show(c.parentId ? "Reply deleted" : "Comment deleted");
+        toast.show(t(c.parentId ? "takes.comment.replyDeleted" : "takes.comment.commentDeleted"));
         // 부모를 지우면 답글도 cascade로 사라진다 — 편집 중이던 답글도 정리
         if (editTarget?.id === c.id || editTarget?.parentId === c.id) cancelEdit();
         // 답글 대상이 지워진 부모였다면 답글 모드도 끊는다
@@ -113,7 +115,7 @@ export function TakePlayerScreen() {
         reload();
       })
       .catch(() => {
-        toast.show("Something went wrong");
+        toast.show(t("errors.generic"));
         reload();
       })
       .finally(() => {
@@ -128,17 +130,17 @@ export function TakePlayerScreen() {
     router.push(`/session/${id}/timeline?take=${t.id}`);
   };
   const doDeleteTake = () => {
-    const t = confirmDeleteTake;
-    if (!t || deletingTake) return;
+    const tk = confirmDeleteTake;
+    if (!tk || deletingTake) return;
     setDeletingTake(true);
     void api.takes
-      .remove(t.id)
+      .remove(tk.id)
       .then(() => {
-        toast.show(`${t.name} deleted`);
+        toast.show(t("takes.delete.deleted", { name: tk.name }));
         // 이 화면의 take가 사라졌다 — 세션 상세로 (디자인 doDeleteTake)
         router.back();
       })
-      .catch(() => toast.show("Something went wrong"))
+      .catch(() => toast.show(t("errors.generic")))
       .finally(() => {
         setDeletingTake(false);
         setConfirmDeleteTake(null);
@@ -172,8 +174,8 @@ export function TakePlayerScreen() {
   useEffect(() => {
     if (!playback.error || playback.error === shownErrorRef.current) return;
     shownErrorRef.current = playback.error;
-    toast.show("Couldn’t play this audio");
-  }, [playback.error, toast]);
+    toast.show(t("takes.player.playFailed"));
+  }, [playback.error, toast, t]);
 
   // 이 대상의 코멘트를 "지금까지 봤다"로 기록 (2026-10-12 스펙 결정 13). 대상이 바뀔 때 한 번 —
   // markRead 뒤의 emit으로 코멘트 목록이 다시 로드되어도 targetKey는 그대로라 다시 돌지 않는다.
@@ -214,7 +216,7 @@ export function TakePlayerScreen() {
         .update(id, { text })
         .then(() => reload())
         .catch(() => {
-          toast.show("Something went wrong");
+          toast.show(t("errors.generic"));
           reload();
         });
       return;
@@ -229,7 +231,7 @@ export function TakePlayerScreen() {
       ? api.comments.create(target, { parentId, text })
       : // 재생 위치가 실제 길이를 넘길 수 있다(디코딩된 길이가 메타데이터보다 길 때) — 타임라인 밖 코멘트를 막는다
         api.comments.create(target, { atSec: Math.min(playback.positionSec, take.durationSec), text });
-    void create.then(() => reload()).catch(() => toast.show("Something went wrong"));
+    void create.then(() => reload()).catch(() => toast.show(t("errors.generic")));
   };
 
   return (
@@ -245,7 +247,7 @@ export function TakePlayerScreen() {
           >
             <AppText style={{ fontSize: 18, lineHeight: 20, color: colors.textMuted }}>‹</AppText>
             <AppText variant="body" color={colors.textMuted}>
-              Session
+              {t("takes.backSession")}
             </AppText>
           </PressableOpacity>
           {/* take 메뉴 (Edit / Rename / Delete) — 원본 녹음에는 없다 (2026-10-02 디자인) */}
@@ -260,11 +262,11 @@ export function TakePlayerScreen() {
           {take.audioStatus === "updating" ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7 }}>
               <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.accent }} />
-              <AppText style={{ fontSize: 12, color: colors.accent }}>Updating take…</AppText>
+              <AppText style={{ fontSize: 12, color: colors.accent }}>{t("takes.player.updating")}</AppText>
             </View>
           ) : null}
           {take.audioStatus === "failed" ? (
-            <AppText style={{ fontSize: 12, color: colors.danger, marginTop: 7 }}>Audio not updated — retry from the timeline</AppText>
+            <AppText style={{ fontSize: 12, color: colors.danger, marginTop: 7 }}>{t("takes.player.audioFailed")}</AppText>
           ) : null}
         </View>
         <View style={{ paddingHorizontal: space.screenX, paddingTop: 18, paddingBottom: 8, alignItems: "center", gap: 16 }}>
@@ -340,10 +342,10 @@ export function TakePlayerScreen() {
           style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: space.screenX, paddingTop: 10, paddingBottom: 16 }}
-          ListHeaderComponent={<MonoLabel style={{ paddingTop: 8, paddingBottom: 2 }}>FEEDBACK</MonoLabel>}
+          ListHeaderComponent={<MonoLabel style={{ paddingTop: 8, paddingBottom: 2 }}>{t("takes.player.feedback")}</MonoLabel>}
           ListEmptyComponent={
             <AppText variant="caption" color={colors.textFaint} style={{ paddingVertical: 18 }}>
-              No feedback yet. Say something at the right moment — it lands on the timeline.
+              {t("takes.player.empty")}
             </AppText>
           }
           ListFooterComponent={
@@ -352,7 +354,7 @@ export function TakePlayerScreen() {
                 onPress={() => setShownThreads((n) => n + COMMENT_PAGE)}
                 style={{ alignItems: "center", paddingTop: 14, paddingBottom: 6 }}
               >
-                <AppText variant="caption">{`View more comments (${hiddenThreads})`}</AppText>
+                <AppText variant="caption">{t("takes.player.moreComments", { n: hiddenThreads })}</AppText>
               </PressableOpacity>
             ) : null
           }
@@ -373,7 +375,7 @@ export function TakePlayerScreen() {
           onChangeText={setInput}
           replyingTo={replyTo}
           editing={editing}
-          placeholder={replyTo ? "Add a reply…" : `Leave feedback at ${fmtClock(playback.positionSec)}…`}
+          placeholder={replyTo ? t("takes.player.replyPlaceholder") : t("takes.player.feedbackPlaceholder", { time: fmtClock(playback.positionSec) })}
           onSubmit={send}
         />
       </KeyboardAvoidingView>
@@ -396,10 +398,10 @@ export function TakePlayerScreen() {
       {confirmDelete ? (
         <ConfirmDialog
           visible
-          title={confirmDelete.parentId ? "Delete reply?" : "Delete comment?"}
-          body={`“${quote(confirmDelete.text)}” will be removed for everyone in the band.`}
-          primary={{ label: confirmDelete.parentId ? "Delete reply" : "Delete comment", danger: true, onPress: doDelete }}
-          cancelLabel="Cancel"
+          title={t(confirmDelete.parentId ? "takes.comment.deleteReplyTitle" : "takes.comment.deleteCommentTitle")}
+          body={t("takes.comment.deleteBody", { quote: quote(confirmDelete.text) })}
+          primary={{ label: t(confirmDelete.parentId ? "takes.comment.deleteReply" : "takes.comment.deleteComment"), danger: true, onPress: doDelete }}
+          cancelLabel={t("common.cancel")}
           onCancel={() => (deleting ? undefined : setConfirmDelete(null))}
           busy={deleting}
         />

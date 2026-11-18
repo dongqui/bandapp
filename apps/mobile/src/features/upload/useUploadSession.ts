@@ -3,7 +3,7 @@ import { UploadRecordingError } from "@bandapp/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "@/api";
 import { useCurrentBand } from "@/features/band/useCurrentBand";
-import { classifyUploadFailure } from "./classifyUploadFailure";
+import { classifyUploadFailure, type UploadErrorCode } from "./classifyUploadFailure";
 import { inFlightUploads } from "./inFlightUploads";
 import { pendingUploads } from "./pendingUploads";
 import { fileUploadSource } from "./readFilePart";
@@ -29,9 +29,9 @@ const POLL_MS = 3000;
 /** 이만큼 연속으로 폴링이 실패하면 조용히 계속 두지 않고 실패로 알린다. */
 const MAX_POLL_FAILURES = 5;
 
-const RETRY_ERROR = "Couldn’t retry — please try again";
-const ANALYZE_ERROR = "Couldn’t analyze this recording";
-const POLL_ERROR = "Lost contact with the server — try again";
+const RETRY_ERROR = "retry" as const;
+const ANALYZE_ERROR = "analyze" as const;
+const POLL_ERROR = "poll" as const;
 
 const isResume = (p: UploadParams | ResumeParams | null): p is ResumeParams => p !== null && "sessionId" in p;
 
@@ -47,7 +47,7 @@ export function useUploadSession(params: UploadParams | ResumeParams | null) {
   const [phase, setPhase] = useState<UploadPhase>("idle");
   const [progress, setProgress] = useState(0);
   const [session, setSession] = useState<Session | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UploadErrorCode | null>(null);
   const [retryable, setRetryable] = useState(true);
   const startedRef = useRef(false);
   // 첫 업로드에서 create까지 성공한 세션 id — 같은 화면의 "Try again"이 새 세션을 만들지 않고 이어 올리게 한다

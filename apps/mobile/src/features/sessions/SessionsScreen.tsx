@@ -1,6 +1,7 @@
 import type { Session } from "@bandapp/types";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { SectionList, View } from "react-native";
 import { useApi } from "@/api";
 import { NoTimeSheet } from "@/features/billing/NoTimeSheet";
@@ -23,6 +24,7 @@ export function SessionsScreen() {
   const router = useRouter();
   const api = useApi();
   const toast = useToast();
+  const { t } = useTranslation();
   const { colors } = useTheme();
 
   const sections = useMemo(() => {
@@ -40,14 +42,14 @@ export function SessionsScreen() {
     if (s.status === "ready") router.push(`/session/${s.id}`);
     else if (s.status === "waiting_for_time") setNoTime(s);
     else if (s.status === "failed")
-      void api.sessions.retryAnalysis(s.id).catch(() => toast.show("Something went wrong"));
+      void api.sessions.retryAnalysis(s.id).catch(() => toast.show(t("errors.generic")));
     else if (s.status === "uploading") {
       // 로컬 레코드가 있으면 이어 올린다. 없고 지금 이 프로세스에서 실제로 업로드 중이면(finding A)
       // 새 요청을 또 시작하지 않고 안내만 한다. 둘 다 아니면 다른 기기에서 시작한 업로드다.
       if (pendingIds.has(s.id)) router.push({ pathname: "/processing", params: { sessionId: s.id } });
-      else if (inFlightUploads.has(s.id)) toast.show("This upload is still running");
-      else toast.show("This upload was started on another device");
-    } else toast.show("Still finding takes…");
+      else if (inFlightUploads.has(s.id)) toast.show(t("sessions.uploadRunning"));
+      else toast.show(t("sessions.uploadElsewhere"));
+    } else toast.show(t("sessions.stillFinding"));
   };
 
   return (
@@ -60,7 +62,7 @@ export function SessionsScreen() {
           trailing={<AppText style={{ fontSize: 8, color: colors.textFaint }}>▼</AppText>}
           onPress={() => setBandsOpen(true)}
         />
-        <AppText variant="titleXL">Sessions</AppText>
+        <AppText variant="titleXL">{t("sessions.title")}</AppText>
       </View>
       <SectionList
         sections={sections}

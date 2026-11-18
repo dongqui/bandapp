@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -68,6 +69,7 @@ export function LoginScreen() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
 
   async function run(signIn: () => Promise<unknown>) {
@@ -83,8 +85,8 @@ export function LoginScreen() {
       // 오류 문구는 기획서 19장
       const message =
         err instanceof TypeError
-          ? "연결을 확인하고 다시 시도해 주세요."
-          : "로그인에 실패했어요. 다시 시도해 주세요.";
+          ? t("auth.networkError")
+          : t("auth.signInFailed");
       toast.show(message);
     } finally {
       setBusy(false);
@@ -122,10 +124,10 @@ export function LoginScreen() {
               textAlign: "center",
             }}
           >
-            Every rehearsal,{"\n"}on the record.
+            {t("auth.title")}
           </AppText>
           <AppText style={{ fontSize: 14, color: colors.textMuted, lineHeight: 21, textAlign: "center" }}>
-            Record or import a rehearsal —{"\n"}we find the takes, your band leaves feedback.
+            {t("auth.subtitle")}
           </AppText>
         </View>
       </View>
@@ -143,7 +145,7 @@ export function LoginScreen() {
         >
           <GoogleLogo />
           <AppText style={{ fontSize: 15, fontWeight: "600", color: colors.bg }}>
-            Continue with Google
+            {t("auth.google")}
           </AppText>
         </PressableOpacity>
         {Platform.OS === "ios" && (
@@ -159,7 +161,7 @@ export function LoginScreen() {
           >
             <AppleLogo color={colors.text} />
             <AppText style={{ fontSize: 15, fontWeight: "600", color: colors.text }}>
-              Continue with Apple
+              {t("auth.apple")}
             </AppText>
           </PressableOpacity>
         )}
@@ -172,8 +174,13 @@ export function LoginScreen() {
             marginTop: 6,
           }}
         >
-          By continuing you agree to the <AppText style={{ fontSize: 11, color: colors.accent }}>Terms</AppText> and{" "}
-          <AppText style={{ fontSize: 11, color: colors.accent }}>Privacy Policy</AppText>.
+          <Trans
+            i18nKey="auth.legal"
+            components={{
+              terms: <AppText style={{ fontSize: 11, color: colors.accent }} />,
+              privacy: <AppText style={{ fontSize: 11, color: colors.accent }} />,
+            }}
+          />
         </AppText>
       </View>
     </Screen>

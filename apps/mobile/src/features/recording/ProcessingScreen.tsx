@@ -43,34 +43,34 @@ export function ProcessingScreen() {
   const bar = phase === "uploading" ? progress * 0.6 : phase === "analyzing" ? 0.6 + 0.35 * 0.5 : phase === "ready" ? 1 : progress * 0.6;
   const caption =
     phase === "uploading"
-      ? `${resuming ? "Resuming upload…" : "Uploading…"} ${Math.round(progress * 100)}%`
+      ? t(resuming ? "processing.resuming" : "processing.uploading", { percent: Math.round(progress * 100) })
       : phase === "analyzing"
-        ? "Finding the parts you played…"
+        ? t("processing.analyzing")
         : phase === "ready"
-          ? `${session?.takeCount ?? 0} Takes found`
+          ? t("processing.takesFound", { n: session?.takeCount ?? 0 })
           : phase === "failed"
-            ? (error ?? "Couldn’t analyze this recording")
-            : "Preparing the recording…";
+            ? (error ? t(`processing.error.${error}`) : t("processing.failed"))
+            : t("processing.preparing");
 
   return (
     <Screen>
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 18, paddingHorizontal: 40 }}>
         <AppText variant="heading" style={{ textAlign: "center" }}>
-          Organizing your rehearsal
+          {t("processing.title")}
         </AppText>
         <MonoLabel color={colors.textMuted} style={{ fontSize: 12, letterSpacing: 0 }}>
-          {durationSec ? `${fmtDuration(durationSec)} recording` : "Imported recording"}
+          {durationSec ? t("processing.recording", { duration: fmtDuration(durationSec) }) : t("processing.imported")}
         </MonoLabel>
         <ProgressBar progress={bar} />
         <AppText variant="caption" color={phase === "ready" ? colors.accent : phase === "failed" ? colors.danger : colors.textMuted} style={{ minHeight: 18, textAlign: "center" }}>
           {caption}
         </AppText>
         {phase === "failed" ? (
-          retryable ? <Chip label="Try again" onPress={retry} /> : <Chip label="Back to sessions" onPress={() => router.replace("/")} />
+          retryable ? <Chip label={t("processing.tryAgain")} onPress={retry} /> : <Chip label={t("processing.backToSessions")} onPress={() => router.replace("/")} />
         ) : null}
       </View>
       <AppText variant="small" style={{ textAlign: "center", paddingHorizontal: space.screenX + 16, paddingBottom: 64, lineHeight: 18 }}>
-        {phase === "idle" || phase === "uploading" ? "Keep the app open until the upload finishes." : "You can close the app — your takes will be ready when you're back."}
+        {phase === "idle" || phase === "uploading" ? t("processing.keepOpen") : t("processing.canClose")}
       </AppText>
     </Screen>
   );

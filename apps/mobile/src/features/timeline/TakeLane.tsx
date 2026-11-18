@@ -1,4 +1,5 @@
 import type { Take } from "@bandapp/types";
+import { useTranslation } from "react-i18next";
 import { Pressable, View } from "react-native";
 import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import type { Draft } from "@/lib/timeline/edit";
@@ -96,11 +97,12 @@ export function TakeLane({
   onSelect: (take: Take) => void;
 }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const remount = useRemountKey(kick);
   if (takes.length === 0 && !newTake) {
     return (
       <View style={{ height: LANE_H, alignItems: "center", justifyContent: "center", borderWidth: 1, borderStyle: "dashed", borderColor: colors.borderStrong, borderRadius: 8 }}>
-        <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.4, color: colors.textFaint }}>NO TAKES IN THIS RECORDING</AppText>
+        <AppText style={{ fontFamily: font.mono, fontSize: 10, letterSpacing: 1.4, color: colors.textFaint }}>{t("timeline.laneEmpty")}</AppText>
       </View>
     );
   }
@@ -109,7 +111,7 @@ export function TakeLane({
       {takes.map((t) => (
         <TakePill key={`${t.id}:${remount}`} take={t} label={`T${t.index + 1}`} vp={vp} draft={draft} selected={t.id === selectedTakeId} onPress={() => onSelect(t)} />
       ))}
-      {newTake ? <TakePill key={`new:${remount}`} take={null} label="NEW" vp={vp} draft={draft} selected /> : null}
+      {newTake ? <TakePill key={`new:${remount}`} take={null} label={t("timeline.pillNew")} vp={vp} draft={draft} selected /> : null}
     </View>
   );
 }

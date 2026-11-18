@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { TextInput, View } from "react-native";
 import { radius, space, useTheme } from "@/theme";
 import { AppText, PressableOpacity } from "@/ui";
@@ -31,6 +32,7 @@ export function CommentInput({
   editing?: EditTarget | null;
 }) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const inputRef = useRef<TextInput>(null);
   // 같은 사람에게 다시 답글을 시작해도 포커스가 가도록 replyingTo 객체 자체를 의존성으로 둔다 —
   // 호출자가 답글 시작마다 새 객체를 만든다. editing은 편집 대상(editTarget)에 대해 메모이즈되어
@@ -53,10 +55,11 @@ export function CommentInput({
           }}
         >
           <AppText variant="small" color={colors.textMuted}>
-            Replying to{" "}
+            {t("takes.comment.replyingToPrefix")}
             <AppText variant="small" color={colors.textSecondary} style={{ fontWeight: "600" }}>
               {replyingTo.name}
             </AppText>
+            {t("takes.comment.replyingToSuffix")}
           </AppText>
           <PressableOpacity onPress={replyingTo.onCancel} hitSlop={8} style={{ paddingVertical: 2, paddingHorizontal: 6 }}>
             <AppText variant="small" color={colors.textFaint}>
@@ -77,7 +80,7 @@ export function CommentInput({
           }}
         >
           <AppText variant="small" color={colors.textMuted}>
-            {editing.isReply ? "Editing reply" : "Editing comment"}
+            {t(editing.isReply ? "takes.comment.editingReply" : "takes.comment.editingComment")}
           </AppText>
           <PressableOpacity onPress={editing.onCancel} hitSlop={8} style={{ paddingVertical: 2, paddingHorizontal: 6 }}>
             <AppText variant="small" color={colors.textFaint}>

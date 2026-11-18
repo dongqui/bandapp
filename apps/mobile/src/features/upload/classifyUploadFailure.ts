@@ -1,9 +1,12 @@
 import { ApiError, UploadRecordingError } from "@bandapp/api-client";
 import { MissingUploadFileError } from "./uploadErrors";
 
+/** 처리 중 화면 캡션의 종류 — 화면이 `processing.error.<code>`로 번역한다 (이 모듈은 i18n을 모른다). */
+export type UploadErrorCode = "upload" | "resume" | "fileMissing" | "sessionGone" | "retry" | "analyze" | "poll";
+
 export interface UploadFailure {
-  /** 화면 캡션. refetch면 빈 문자열 (세션을 다시 받아 흐름에 합류하므로 표시할 게 없다) */
-  message: string;
+  /** 화면 캡션 코드. refetch면 빈 문자열 (세션을 다시 받아 흐름에 합류하므로 표시할 게 없다) */
+  message: UploadErrorCode | "";
   /** 로컬 레코드·파일을 지울지 */
   discard: boolean;
   /** "Try again" 칩을 보일지 */
@@ -12,8 +15,8 @@ export interface UploadFailure {
   refetch: boolean;
 }
 
-export const UPLOAD_ERROR = "Couldn’t upload this recording — check your connection and try again";
-export const RESUME_ERROR = "Couldn’t resume the upload — check your connection and try again";
+export const UPLOAD_ERROR = "upload" as const;
+export const RESUME_ERROR = "resume" as const;
 
 /**
  * 업로드/재개 오류를 화면 상태로 바꾼다 (2026-09-10 업로드 재개 스펙 결정 6). 순수 함수라 훅 없이 테스트한다.
@@ -30,10 +33,10 @@ export function classifyUploadFailure(err: unknown, mode: "upload" | "resume"): 
   const cause = err instanceof UploadRecordingError && err.cause !== undefined ? err.cause : err;
 
   if (cause instanceof MissingUploadFileError) {
-    return { message: "Recording file is missing", discard: true, retryable: false, refetch: false };
+    return { message: "fileMissing", discard: true, retryable: false, refetch: false };
   }
   if (mode === "resume" && cause instanceof ApiError && cause.status === 404) {
-    return { message: "This session no longer exists", discard: true, retryable: false, refetch: false };
+    return { message: "sessionGone", discard: true, retryable: false, refetch: false };
   }
   if (mode === "resume" && cause instanceof ApiError && cause.status === 409) {
     return { message: "", discard: true, retryable: false, refetch: true };

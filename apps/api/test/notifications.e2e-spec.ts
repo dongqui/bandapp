@@ -2,9 +2,9 @@ import type { INestApplication } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bandMembers, notifications, pushTokens, sessions, takes } from "../src/db/schema.js";
+import { bandMembers, notifications, pushTokens, sessions, takes } from "../src/infra/db/schema.js";
 import { FakePushSender, FakeStorage, createTestApp, loginAs, providerUser } from "./app-util.js";
-import { NotificationsService } from "../src/notifications/notifications.service.js";
+import { NotificationsService } from "../src/modules/notifications/notifications.service.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 
 describe("notifications API", () => {

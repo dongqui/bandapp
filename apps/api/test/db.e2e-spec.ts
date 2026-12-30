@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { bands, comments, recordings, sessions, takes, userIdentities, users } from "../src/db/schema.js";
+import { bands, comments, recordings, sessions, takes, userIdentities, users } from "../src/infra/db/schema.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 
 describe("db schema", () => {

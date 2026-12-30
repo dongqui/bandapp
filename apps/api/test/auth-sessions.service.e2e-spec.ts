@@ -1,8 +1,8 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AuthSessionsService } from "../src/auth/auth-sessions.service.js";
-import { TokenService } from "../src/auth/token.service.js";
-import { authSessions, users } from "../src/db/schema.js";
+import { AuthSessionsService } from "../src/modules/auth/auth-sessions.service.js";
+import { TokenService } from "../src/modules/auth/token.service.js";
+import { authSessions, users } from "../src/infra/db/schema.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 
 describe("AuthSessionsService", () => {

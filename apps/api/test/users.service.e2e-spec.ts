@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { UsersService } from "../src/users/users.service.js";
-import type { VerifiedProviderToken } from "../src/auth/provider-token.js";
+import { UsersService } from "../src/modules/users/users.service.js";
+import type { VerifiedProviderToken } from "../src/modules/auth/provider-token.js";
 import { FakeStorage } from "./app-util.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 

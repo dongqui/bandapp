@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bandMembers, sessions, takes } from "../src/db/schema.js";
+import { bandMembers, sessions, takes } from "../src/infra/db/schema.js";
 import { FakeStorage, createTestApp, loginAs, providerUser } from "./app-util.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 

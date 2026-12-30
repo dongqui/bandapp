@@ -1,20 +1,20 @@
 import { Module } from "@nestjs/common";
-import { HealthModule } from "./health/health.module.js";
-import { AuthModule } from "./auth/auth.module.js";
-import { UsersModule } from "./users/users.module.js";
-import { BandsModule } from "./bands/bands.module.js";
-import { MembershipsModule } from "./memberships/memberships.module.js";
-import { InvitesModule } from "./invites/invites.module.js";
-import { SessionsModule } from "./sessions/sessions.module.js";
-import { RecordingsModule } from "./recordings/recordings.module.js";
-import { TakesModule } from "./takes/takes.module.js";
-import { CommentsModule } from "./comments/comments.module.js";
-import { StorageModule } from "./storage/storage.module.js";
-import { AnalysisModule } from "./analysis/analysis.module.js";
-import { NotificationsHttpModule } from "./notifications/notifications-http.module.js";
-import { BillingModule } from "./billing/billing.module.js";
-import { SupportModule } from "./support/support.module.js";
-import { DbModule } from "./db/db.module.js";
+import { HealthModule } from "./common/health/health.module.js";
+import { AuthModule } from "./modules/auth/auth.module.js";
+import { UsersModule } from "./modules/users/users.module.js";
+import { BandsModule } from "./modules/bands/bands.module.js";
+import { MembershipsModule } from "./modules/memberships/memberships.module.js";
+import { InvitesModule } from "./modules/invites/invites.module.js";
+import { SessionsModule } from "./modules/sessions/sessions.module.js";
+import { RecordingsModule } from "./modules/recordings/recordings.module.js";
+import { TakesModule } from "./modules/takes/takes.module.js";
+import { CommentsModule } from "./modules/comments/comments.module.js";
+import { StorageModule } from "./infra/storage/storage.module.js";
+import { AnalysisModule } from "./pipeline/analysis/analysis.module.js";
+import { NotificationsHttpModule } from "./modules/notifications/notifications-http.module.js";
+import { BillingModule } from "./modules/billing/billing.module.js";
+import { SupportModule } from "./modules/support/support.module.js";
+import { DbModule } from "./infra/db/db.module.js";
 
 @Module({
   imports: [

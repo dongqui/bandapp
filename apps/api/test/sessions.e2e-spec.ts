@@ -2,7 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bandMembers, recordings, sessions } from "../src/db/schema.js";
+import { bandMembers, recordings, sessions } from "../src/infra/db/schema.js";
 import { FakeProducer, FakeStorage, createTestApp, loginAs, providerUser } from "./app-util.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 

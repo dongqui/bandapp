@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { BillingChargeService } from "../src/billing/billing-charge.service.js";
-import { analysisCharges, bands, billingPools, sessions, users } from "../src/db/schema.js";
+import { BillingChargeService } from "../src/modules/billing/billing-charge.service.js";
+import { analysisCharges, bands, billingPools, sessions, users } from "../src/infra/db/schema.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 
 const H = 3600;

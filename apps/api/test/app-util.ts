@@ -3,14 +3,14 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import type { UploadedPart } from "@bandapp/types";
 import { AppModule } from "../src/app.module.js";
-import { AnalysisProducer } from "../src/analysis/analysis.producer.js";
-import { AppleAuthService } from "../src/auth/apple-auth.service.js";
-import { AppleTokenService } from "../src/auth/apple-token.service.js";
-import { GoogleAuthService } from "../src/auth/google-auth.service.js";
-import type { VerifiedProviderToken } from "../src/auth/provider-token.js";
-import { RevenueCatClient, type RcSubscriber } from "../src/billing/revenuecat.client.js";
-import { PUSH_SENDER, type PushMessage, type PushSender } from "../src/notifications/push-sender.js";
-import { StorageService } from "../src/storage/storage.service.js";
+import { AnalysisProducer } from "../src/pipeline/analysis/analysis.producer.js";
+import { AppleAuthService } from "../src/modules/auth/apple-auth.service.js";
+import { AppleTokenService } from "../src/modules/auth/apple-token.service.js";
+import { GoogleAuthService } from "../src/modules/auth/google-auth.service.js";
+import type { VerifiedProviderToken } from "../src/modules/auth/provider-token.js";
+import { RevenueCatClient, type RcSubscriber } from "../src/modules/billing/revenuecat.client.js";
+import { PUSH_SENDER, type PushMessage, type PushSender } from "../src/modules/notifications/push-sender.js";
+import { StorageService } from "../src/infra/storage/storage.service.js";
 
 /** RevenueCat REST를 흉내 낸다 — 사용자별 구독자 상태를 테스트가 직접 넣는다. */
 export class FakeRevenueCat extends RevenueCatClient {

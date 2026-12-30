@@ -2,9 +2,9 @@ import type { INestApplication } from "@nestjs/common";
 import { and, eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { bandInvites, bandMembers, bands } from "../src/db/schema.js";
-import { DB } from "../src/db/db.constants.js";
-import type { Db } from "../src/db/db.module.js";
+import { bandInvites, bandMembers, bands } from "../src/infra/db/schema.js";
+import { DB } from "../src/infra/db/db.constants.js";
+import type { Db } from "../src/infra/db/db.module.js";
 import { createTestApp, loginAs, providerUser } from "./app-util.js";
 import { createTestDb, truncateAll } from "./db-util.js";
 

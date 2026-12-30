@@ -1,7 +1,7 @@
 import { NestFactory } from "@nestjs/core";
-import { WorkerModule } from "./worker/worker.module.js";
-import { AnalysisConsumer } from "./worker/analysis.consumer.js";
-import { SessionSweeperService } from "./worker/session-sweeper.service.js";
+import { WorkerModule } from "./pipeline/worker/worker.module.js";
+import { AnalysisConsumer } from "./pipeline/worker/analysis.consumer.js";
+import { SessionSweeperService } from "./pipeline/worker/session-sweeper.service.js";
 
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(WorkerModule);

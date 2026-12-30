@@ -1,8 +1,8 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import * as schema from "../src/db/schema.js";
-import type { Db } from "../src/db/db.module.js";
+import * as schema from "../src/infra/db/schema.js";
+import type { Db } from "../src/infra/db/db.module.js";
 
 export function createTestDb(): Db {
   const url = process.env.DATABASE_URL;

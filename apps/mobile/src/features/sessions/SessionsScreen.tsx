@@ -14,10 +14,12 @@ import { space, useTheme } from "@/theme";
 import { AppText, Chip, MonoLabel, Screen, useToast } from "@/ui";
 import { SessionRow } from "./SessionRow";
 import { useSessions } from "./useSessions";
+import { useSessionsPolling } from "./useSessionsPolling";
 
 export function SessionsScreen() {
   const { band } = useCurrentBand();
-  const { data: sessions } = useSessions(band?.id);
+  const { data: sessions, reload } = useSessions(band?.id);
+  useSessionsPolling(sessions, reload);
   const pendingIds = usePendingUploadIds(sessions);
   const [bandsOpen, setBandsOpen] = useState(false);
   const [noTime, setNoTime] = useState<Session | null>(null);
@@ -75,6 +77,18 @@ export function SessionsScreen() {
           <SessionRow session={item} resumable={pendingIds.has(item.id)} onPress={() => onRowPress(item)} />
         )}
         stickySectionHeadersEnabled={false}
+        ListEmptyComponent={
+          // 불러오기 전(undefined)에는 비워 둔다 — 목록이 있는 밴드에서 빈 상태가 깜빡이지 않게.
+          // 모양은 알림함의 빈 상태(디자인 Notification sheet)를 그대로 따른다
+          sessions && sessions.length === 0 ? (
+            <View style={{ paddingVertical: 80, paddingHorizontal: 20, alignItems: "center", gap: 8 }}>
+              <AppText style={{ fontSize: 16, fontWeight: "600", color: colors.text }}>{t("sessions.emptyTitle")}</AppText>
+              <AppText style={{ fontSize: 14, lineHeight: 21, color: colors.textMuted, textAlign: "center" }}>
+                {t("sessions.emptyBody")}
+              </AppText>
+            </View>
+          ) : null
+        }
       />
       <BandSwitchSheet visible={bandsOpen} onClose={() => setBandsOpen(false)} />
       <NoTimeSheet session={noTime} bandName={band?.name ?? ""} onClose={() => setNoTime(null)} />

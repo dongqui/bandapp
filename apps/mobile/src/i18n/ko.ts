@@ -323,7 +323,6 @@ export const ko: Resource = {
     imported: "가져온 녹음",
     uploading: "업로드 중… {{percent}}%",
     resuming: "업로드를 이어가는 중… {{percent}}%",
-    analyzing: "연주한 부분을 찾는 중…",
     takesFound: "테이크 {{n}}개를 찾았어요",
     failed: "이 녹음을 분석하지 못했어요",
     error: {
@@ -338,8 +337,14 @@ export const ko: Resource = {
     preparing: "녹음을 준비하는 중…",
     tryAgain: "다시 시도",
     backToSessions: "세션 목록으로",
-    keepOpen: "업로드가 끝날 때까지 앱을 열어 두세요.",
-    canClose: "앱을 닫아도 돼요. 돌아오면 테이크가 준비돼 있을 거예요.",
+    titleUpload: "녹음을 올리고 있어요",
+    estimateMinutes: "약 {{n}}분 걸려요.",
+    estimateUnderMinute: "1분 안에 끝나요.",
+    estimateOverdue: "예상보다 조금 더 걸리고 있어요.",
+    keepOpenTitle: "앱을 열어 두세요",
+    keepOpenBody: "업로드가 끝날 때까지 화면을 닫지 말아 주세요.",
+    canCloseTitle: "앱을 닫아도 돼요",
+    canCloseBody: "돌아오면 테이크가 준비돼 있을 거예요.",
   },
   takes: {
     backSessions: "세션",
@@ -503,6 +508,8 @@ export const ko: Resource = {
     uploadRunning: "아직 업로드하는 중이에요",
     uploadElsewhere: "다른 기기에서 시작한 업로드예요",
     stillFinding: "아직 테이크를 찾는 중이에요…",
+    emptyTitle: "아직 세션이 없어요",
+    emptyBody: "아래 빨간 버튼으로 합주를 녹음하거나 가져오면\n테이크를 찾아 드려요.",
     new: {
       title: "새 세션",
       record: "지금 녹음",

@@ -319,7 +319,6 @@ export const en = {
     imported: "Imported recording",
     uploading: "Uploading… {{percent}}%",
     resuming: "Resuming upload… {{percent}}%",
-    analyzing: "Finding the parts you played…",
     takesFound: "{{n}} Takes found",
     failed: "Couldn’t analyze this recording",
     error: {
@@ -334,8 +333,14 @@ export const en = {
     preparing: "Preparing the recording…",
     tryAgain: "Try again",
     backToSessions: "Back to sessions",
-    keepOpen: "Keep the app open until the upload finishes.",
-    canClose: "You can close the app — your takes will be ready when you're back.",
+    titleUpload: "Uploading your recording",
+    estimateMinutes: "About {{n}} min.",
+    estimateUnderMinute: "Less than a minute.",
+    estimateOverdue: "Taking a little longer than expected.",
+    keepOpenTitle: "Keep the app open",
+    keepOpenBody: "Don't close this screen until the upload finishes.",
+    canCloseTitle: "You can close the app",
+    canCloseBody: "Your takes will be ready when you're back.",
   },
   takes: {
     backSessions: "Sessions",
@@ -498,6 +503,8 @@ export const en = {
     uploadRunning: "This upload is still running",
     uploadElsewhere: "This upload was started on another device",
     stillFinding: "Still finding takes…",
+    emptyTitle: "No sessions yet",
+    emptyBody: "Record or import a rehearsal with the red button below\nand we'll find the takes.",
     new: {
       title: "New session",
       record: "Record now",
